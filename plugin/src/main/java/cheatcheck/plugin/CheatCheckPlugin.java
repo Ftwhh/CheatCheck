@@ -110,12 +110,15 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
             }
         } else if (s instanceof Player && p != null) {
             Player pl = (Player) s;
-            Panel.Status st = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
+            Device on = Device.of(pl.getUniqueId());
+            Panel.Status st = p.joined(pl.getUniqueId().toString(), pl.getName(), on, maxAge);
             if (what.equals("unlink")) {
                 s.sendMessage(p.unlink(pl.getUniqueId().toString()) ? ChatColor.GREEN + "Unlinked." : ChatColor.GRAY + "No app is linked to you.");
                 return true;
             }
-            if (st.state.equals("unlinked")) {
+            if (st.state.equals("unlinked") && on.app == Device.App.NO)
+                s.sendMessage(ChatColor.GREEN + "There is no CheatCheck app for your device, so you have nothing to do.");
+            else if (st.state.equals("unlinked")) {
                 invite(pl);
                 s.sendMessage(ChatColor.GRAY + "If it does not find you, type this code in the app: " + ChatColor.WHITE + st.code);
             }
@@ -123,11 +126,6 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
             if (admin) s.sendMessage(ChatColor.GRAY + "Staff: /cheatcheck panel, /cheatcheck reload");
         } else s.sendMessage("Use: cheatcheck panel, cheatcheck reload");
         return true;
-    }
-
-    /** Floodgate gives Bedrock players UUIDs whose first half is zero. */
-    private static boolean isBedrock(UUID id) {
-        return id.getMostSignificantBits() == 0;
     }
 
     private void invite(Player p) {
@@ -155,9 +153,11 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         Panel p = panel;
         if (p == null || e.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
         if (exempt.contains(e.getName().toLowerCase(Locale.ROOT))) return;
-        boolean bedrock = isBedrock(e.getUniqueId()), must = require && (requireBedrock || !bedrock);
+        Device on = Device.of(e.getUniqueId());
+        // Only asked of devices the app exists for. When the device is unknown, the player is let in.
+        boolean must = require && on.app == Device.App.YES && (requireBedrock || on.name.equals("Java"));
         if (!must && !kickCheats) return;
-        Panel.Status s = p.joined(e.getUniqueId().toString(), e.getName(), bedrock, maxAge);
+        Panel.Status s = p.joined(e.getUniqueId().toString(), e.getName(), on, maxAge);
         // A blocked player is remembered for a few minutes, so the app can still find them.
         if (s.state.equals("unlinked")) p.seen(e.getUniqueId().toString(), e.getAddress(), 5);
         String kick = null;
@@ -176,11 +176,13 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         Player pl = e.getPlayer();
         Panel p = panel;
         if (p == null || exempt.contains(pl.getName().toLowerCase(Locale.ROOT))) return;
-        Panel.Status s = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
+        Device on = Device.of(pl.getUniqueId());
+        Panel.Status s = p.joined(pl.getUniqueId().toString(), pl.getName(), on, maxAge);
         if (pl.getAddress() != null) p.seen(pl.getUniqueId().toString(), pl.getAddress().getAddress(), 0);
         if (s.state.equals("unlinked")) {
+            if (on.app == Device.App.NO) return;
             invite(pl);
-            staff(ChatColor.GRAY + pl.getName() + " joined without the CheatCheck app.");
+            staff(ChatColor.GRAY + pl.getName() + " (" + on.name + ") joined without the CheatCheck app.");
         } else if (s.found != null && !s.found.isEmpty()) {
             staff((s.state.equals("high") ? ChatColor.RED : ChatColor.GOLD) + pl.getName() + " joined with: " + s.found);
         }

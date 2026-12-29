@@ -53,7 +53,7 @@ final class Panel {
         String uuid, name, edition, token, device = "";
         long lastJoin, lastScan, agreed;
         int checked, unreadable;
-        boolean cutShort, want;
+        boolean cutShort, want, noApp;
         List<Finding> findings = new ArrayList<>();
         Set<String> allowed = new HashSet<>();
 
@@ -208,11 +208,12 @@ final class Panel {
     }
 
     /** Records a join, asks the app for a scan, and says how the player stands. */
-    synchronized Status joined(String uuid, String name, boolean bedrock, int maxAgeMinutes) {
+    synchronized Status joined(String uuid, String name, Device on, int maxAgeMinutes) {
         Player p = db.players.computeIfAbsent(uuid, k -> new Player());
         p.uuid = uuid;
         p.name = name;
-        p.edition = bedrock ? "Bedrock" : "Java";
+        p.edition = on.name;
+        p.noApp = on.app == Device.App.NO;
         p.lastJoin = System.currentTimeMillis();
         dirty = true;
         Status s = new Status();
@@ -285,7 +286,7 @@ final class Panel {
         int players = 0;
         for (Map.Entry<String, Seen> e : online.entrySet()) {
             Player p = db.players.get(e.getKey());
-            if (p != null && p.token == null && e.getValue().ip.equals(me.ip)) {
+            if (p != null && p.token == null && !p.noApp && e.getValue().ip.equals(me.ip)) {
                 match = p;
                 players++;
             }

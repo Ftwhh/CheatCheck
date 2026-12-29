@@ -45,8 +45,10 @@ and nobody links by themselves.
 ## Letting players in without the app
 
 `require-app: false` lets them join and tells staff. `require-app: true` blocks them until they link the app.
-Bedrock players are let in either way unless you also set `require-app-for-bedrock: true`, because iPhones and consoles
-cannot run the app.
+iPhone and console players can always join, because no app exists for them. To also require the app from Bedrock
+players on Android and Windows, set `require-app-for-bedrock: true`. That needs Floodgate on the Paper server.
+
+Java players on an iPhone launcher look like any other Java player, so add them to `exempt-players`.
 
 ## Reading results
 

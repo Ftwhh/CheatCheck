@@ -26,8 +26,9 @@ auto-link: true
 # true  = players without the app cannot join. They see a code to link it.
 require-app: false
 
-# Bedrock players on iPhone, Xbox, PlayStation or Switch cannot run the app.
-# Setting this to true locks them out.
+# true = with require-app, Bedrock players on Android and Windows need the app too.
+# iPhone and console players can always join, because no app exists for them.
+# This needs Floodgate on this Paper server. Without it the device is unknown, and Bedrock players are let in.
 require-app-for-bedrock: false
 
 # Only applies to certain matches ("Cheat found"), never to "Needs a look".

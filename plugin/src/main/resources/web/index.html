@@ -20,7 +20,7 @@
   #q { width:100%; margin-bottom:10px; }
   .p { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:10px; }
   .top { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; font-weight:600; }
-  .high { color:var(--bad); } .review { color:var(--warn); } .clean { color:var(--go); } .none, .dim { color:var(--dim); }
+  .high { color:var(--bad); } .review { color:var(--warn); } .clean { color:var(--go); } .none, .cant, .dim { color:var(--dim); }
   .dim { font-size:14px; } ul { list-style:none; margin:10px 0; padding:0; }
   li { border-top:1px solid var(--line); padding:9px 0; display:flex; justify-content:space-between; gap:12px; align-items:center; overflow-wrap:anywhere; }
   li.ok { opacity:.6; } textarea { width:100%; min-height:130px; font-family:ui-monospace, monospace; font-size:14px; }
@@ -49,7 +49,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const LABEL = { high: 'Cheat found', review: 'Needs a look', clean: 'Clean', none: 'No app' };
+const LABEL = { high: 'Cheat found', review: 'Needs a look', clean: 'Clean', none: 'No app', cant: 'App not possible' };
 let state = { players: [], events: [], rules: '' }, filter = 'all', rulesDirty = false;
 
 function el(tag, cls, text) {
@@ -71,14 +71,14 @@ function ago(t) {
   const m = Math.round((Date.now() - t) / 60000);
   return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
 }
-const kind = p => p.verdict !== 'clean' ? p.verdict : p.linked && p.lastScan ? 'clean' : 'none';
+const kind = p => p.verdict !== 'clean' ? p.verdict : p.linked && p.lastScan ? 'clean' : p.noApp ? 'cant' : 'none';
 async function act(data) {
   try { await api('action', data); await load(); } catch (e) { $('msg').textContent = e.message; alert(e.message); }
 }
 function button(text, fn) { const b = el('button', '', text); b.onclick = fn; return b; }
 
 function draw() {
-  $('filters').replaceChildren(...['all', 'high', 'review', 'clean', 'none'].map(k => {
+  $('filters').replaceChildren(...['all', 'high', 'review', 'clean', 'none', 'cant'].map(k => {
     const n = k === 'all' ? state.players.length : state.players.filter(p => kind(p) === k).length;
     const b = button((LABEL[k] || 'Everyone') + ' ' + n, () => { filter = k; draw(); });
     b.setAttribute('aria-pressed', filter === k);
@@ -89,9 +89,9 @@ function draw() {
   $('list').replaceChildren(...show.map(p => {
     const box = el('div', 'p'), top = el('div', 'top');
     top.append(el('span', '', p.name), el('span', kind(p), LABEL[kind(p)]));
-    box.append(top, el('div', 'dim', `${p.edition}, joined ${ago(p.lastJoin)}. ` + (p.linked
+    box.append(top, el('div', 'dim', `Plays on ${p.edition}, joined ${ago(p.lastJoin)}. ` + (p.linked
       ? `${p.device}, scanned ${ago(p.lastScan)}, ${p.checked} files${p.unreadable ? `, ${p.unreadable} unreadable` : ''}${p.cutShort ? ', scan was cut short' : ''}${p.want ? '. Scan waiting' : ''}.`
-      : 'App not linked.')));
+      : p.noApp ? 'There is no app for this device.' : 'App not linked.')));
     const ul = el('ul');
     for (const f of p.findings) {
       const li = el('li', f.allowed ? 'ok' : ''), d = el('div');
