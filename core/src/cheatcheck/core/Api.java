@@ -27,7 +27,7 @@ public final class Api {
     /** The certificate check passed the normal way, so the device's own list of authorities is used. */
     private static final String NORMAL = "normal";
     /** The plugin's default port, used when the player types an address without one. */
-    private static final int PORT = 8164;
+    private static final int PORT = 25596;
     private static final String ADDRESS_FILE = "https://raw.githubusercontent.com/Ftwhh/CheatCheck/main/core/resources/relay.txt";
     public static final String DISCORD = "https://discord.gg/TBd4QcgqH5";
 
