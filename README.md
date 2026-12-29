@@ -24,13 +24,15 @@ The apps remember that certificate, so do not delete `certificate.p12`, or every
 
 ### 2. Build the apps
 
-Open Actions, Build, Run workflow, and download the results. To fill in the address for players, first add a variable
-`RELAY_URL` (Settings, Secrets and variables, Actions, Variables) with your address, such as `https://play.example.com:8164`.
+Open Actions, Build, Run workflow, and download the results. 
+
+The apps read the server address from `core/resources/relay.txt` on the `main` branch each time a device links.
+After changing your IP or port, edit that file. New links use it straight away, and nobody has to reinstall.
 
 ### 3. What a player does
 
 1. Joins the server and gets a code.
-2. Opens the app, agrees, and enters the server address and code. This is needed once.
+2. Opens the app, agrees, and enters the code. This is needed once.
 3. On Windows, keeps the app in a permanent folder before linking, because it starts itself from there.
 4. On Android, allows Downloads and adds the launcher folder (Zalith, Pojav).
 

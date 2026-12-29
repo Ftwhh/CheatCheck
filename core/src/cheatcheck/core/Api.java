@@ -28,6 +28,7 @@ public final class Api {
     private static final String NORMAL = "normal";
     /** The plugin's default port, used when the player types an address without one. */
     private static final int PORT = 8164;
+    private static final String ADDRESS_FILE = "https://raw.githubusercontent.com/Ftwhh/CheatCheck/main/core/resources/relay.txt";
     public static final String DISCORD = "https://discord.gg/TBd4QcgqH5";
 
     private final String base;
@@ -52,11 +53,10 @@ public final class Api {
 
     /** Explains a failed connection in words a player can act on. */
     public String problem(IOException e) {
-        String where = base.replace("https://", "");
         if (e instanceof Refused) return e.getMessage();
-        if (e instanceof java.net.UnknownHostException) return "No server is called " + where + ". Check the address.";
+        if (e instanceof java.net.UnknownHostException) return "Could not find the server. Check your internet, then try again.";
         if (e instanceof SSLException) return "The server's certificate changed or is not right. Ask staff on Discord.";
-        return "No answer from " + where + ". Ask staff if CheatCheck is running and the port is open.";
+        return "The server did not answer. Try again soon, or ask staff on Discord.";
     }
 
     /** Save this after link() and pass it back in, so only the same server is trusted later. */
@@ -107,6 +107,25 @@ public final class Api {
         public X509Certificate[] getAcceptedIssuers() {
             return new X509Certificate[0];
         }
+    }
+
+    /**
+     * The server address for linking. It is read from the project's GitHub page, so a new port does not need
+     * new apps. Without an answer from there, the address built into the app is used.
+     */
+    public static String currentRelay() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(ADDRESS_FILE).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            if (c.getResponseCode() == 200) {
+                String a = read(c.getInputStream()).trim();
+                if (a.matches("[A-Za-z0-9.-]{3,200}(:\\d{1,5})?")) return a;
+            }
+        } catch (IOException e) {
+            // Falls through to the built-in address.
+        }
+        return defaultRelay();
     }
 
     /** Swaps the code shown on the Minecraft server for this device's own token. */

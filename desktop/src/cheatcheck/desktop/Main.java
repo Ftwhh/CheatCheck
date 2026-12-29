@@ -38,7 +38,6 @@ public final class Main {
 
     private long lastScan;
     private final JFrame frame = new JFrame("CheatCheck");
-    private final JTextField address = new JTextField();
     private final JTextField code = new JTextField();
     private final JCheckBox agree = new JCheckBox("I agree to these checks");
     private final JButton link = Ui.button("Link this PC", Ui.GOLD, Ui.INK);
@@ -128,7 +127,6 @@ public final class Main {
                 status.setText("Could not read the saved settings. Please link again.");
             }
         }
-        address.setText(config.getProperty("relay", Api.defaultRelay()));
         build();
         // Without a tray icon the window must show, so the app never runs unseen.
         boolean hide = quiet && !get("token").isEmpty() && frame.getDefaultCloseOperation() == JFrame.HIDE_ON_CLOSE;
@@ -152,7 +150,6 @@ public final class Main {
         side.setPreferredSize(new Dimension(300, 0));
 
         Ui.style(code, 24);
-        Ui.style(address, 15);
         agree.setOpaque(false);
         agree.setForeground(Ui.SNOW);
         agree.setFont(Ui.font(Font.BOLD, 15));
@@ -167,8 +164,6 @@ public final class Main {
         put(setup, Ui.text("Join the server, then type the code you see in chat.", 15, Ui.DIM), 4);
         put(setup, Ui.label("Code from chat", Font.BOLD, 14, Ui.SNOW), 18);
         put(setup, code, 6);
-        put(setup, Ui.label("Server address", Font.BOLD, 14, Ui.SNOW), 14);
-        put(setup, address, 6);
         fact(setup, "Looks in", "Downloads, .minecraft, TLauncher, Prism, Modrinth and CurseForge folders.", 18);
         fact(setup, "Staff get", "Suspicious file names, where they were found, and how many files were checked.", 8);
         fact(setup, "Never sent", "Your files, full paths, or anything about your other files.", 8);
@@ -207,8 +202,8 @@ public final class Main {
         all.add(main, BorderLayout.CENTER);
         frame.setContentPane(all);
         frame.getRootPane().setDefaultButton(link);
-        frame.setSize(920, 670);
-        frame.setMinimumSize(new Dimension(860, 650));
+        frame.setSize(920, 600);
+        frame.setMinimumSize(new Dimension(860, 580));
         frame.setLocationRelativeTo(null);
 
         link.addActionListener(e -> doLink());
@@ -319,7 +314,6 @@ public final class Main {
             say("Tick the box if you agree. Nothing is scanned until you do.");
             return;
         }
-        String where = address.getText().trim();
         String typed = code.getText().trim();
         if (typed.isEmpty()) {
             say("Type the code first. Join the server and look in chat.");
@@ -330,6 +324,7 @@ public final class Main {
         worker.execute(() -> {
             Api api = null;
             try {
+                String where = Api.currentRelay();
                 api = new Api(where, null);
                 Map<String, String> r = api.link(typed, "Windows");
                 put("pin", api.pin());

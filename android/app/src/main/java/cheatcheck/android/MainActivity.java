@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
             SNOW = 0xFFEEF5FB, DIM = 0xFFA5BAD0, GOLD = 0xFFF2C230, INK = 0xFF1B1504, BLURPLE = 0xFF5865F2;
 
     private LinearLayout setup, linked;
-    private EditText address, code;
+    private EditText code;
     private CheckBox agree;
     private Button downloads, linkButton;
     private TextView linkedAs, status, results;
@@ -94,9 +94,6 @@ public final class MainActivity extends Activity {
         text(setup, "Join the server, then type the code you see in chat.", 15, DIM, false, 4);
         text(setup, "Code from chat", 14, SNOW, true, 18);
         code = input(setup, 24, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        text(setup, "Server address", 14, SNOW, true, 14);
-        address = input(setup, 16, InputType.TYPE_TEXT_VARIATION_URI);
-        address.setText(Api.defaultRelay());
         agree = new CheckBox(this);
         agree.setText("I agree to the checks listed below");
         agree.setTextColor(SNOW);
@@ -133,7 +130,7 @@ public final class MainActivity extends Activity {
                 try {
                     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK);
                 } catch (ActivityNotFoundException e) {
-                    status.setText("This phone has no folder picker.");
+                    tell("This phone has no folder picker.");
                 }
             }
         });
@@ -162,7 +159,7 @@ public final class MainActivity extends Activity {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Api.DISCORD)));
                 } catch (ActivityNotFoundException e) {
-                    status.setText("Open this in your browser: " + Api.DISCORD);
+                    tell("Open this in your browser: " + Api.DISCORD);
                 }
             }
         });
@@ -264,7 +261,7 @@ public final class MainActivity extends Activity {
         downloads.setVisibility(Checker.canReadDownloads(this) ? View.GONE : View.VISIBLE);
         results.setText(Checker.prefs(this).getString("last", "No scan yet. Whatever is sent to staff is shown here."));
         linkedAs.setText("Linked to " + Checker.prefs(this).getString("name", ""));
-        status.setText("");
+        tell("");
     }
 
     @Override
@@ -313,9 +310,15 @@ public final class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override
             public void run() {
-                status.setText(s);
+                tell(s);
             }
         });
+    }
+
+    /** Shows a message, or hides the line when there is nothing to say. */
+    private void tell(String s) {
+        status.setText(s);
+        status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void refreshLater() {
@@ -329,22 +332,22 @@ public final class MainActivity extends Activity {
 
     private void link() {
         if (!agree.isChecked()) {
-            status.setText("Tick the box if you agree. Nothing is scanned until you do.");
+            tell("Tick the box if you agree. Nothing is scanned until you do.");
             return;
         }
-        final String where = address.getText().toString().trim();
         final String typed = code.getText().toString().trim();
         if (typed.isEmpty()) {
-            status.setText("Type the code first. Join the server and look in chat.");
+            tell("Type the code first. Join the server and look in chat.");
             return;
         }
         linkButton.setEnabled(false);
-        status.setText("Linking...");
+        tell("Linking...");
         worker.execute(new Runnable() {
             @Override
             public void run() {
                 Api api = null;
                 try {
+                    String where = Api.currentRelay();
                     api = new Api(where, null);
                     Map<String, String> r = api.link(typed, "Android " + Build.VERSION.RELEASE);
                     Checker.prefs(MainActivity.this).edit().putString("relay", where).putString("pin", api.pin()).putString("name", r.get("name"))

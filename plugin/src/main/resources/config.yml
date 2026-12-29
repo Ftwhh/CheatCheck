@@ -2,7 +2,8 @@
 # It cannot be the same as the Minecraft port or your casino's port (8163).
 port: 8164
 
-# What players type in the app: your server's IP or domain, then the port.
+# Where the staff website opens: your server's IP or domain, then the port.
+# The apps use the address in core/resources/relay.txt on GitHub, so keep both the same.
 # Example: play.example.com:8164
 address: ""
 

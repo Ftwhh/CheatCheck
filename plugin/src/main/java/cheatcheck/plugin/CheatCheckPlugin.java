@@ -120,7 +120,7 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
     }
 
     private String howTo(String code) {
-        return "Download: " + appLink + "\nAddress: " + address.replace("https://", "") + "\nCode: " + code;
+        return "Download: " + appLink + "\nCode: " + code;
     }
 
     private void invite(Player p, String code) {
@@ -138,7 +138,7 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         Panel.Status s = p.joined(e.getUniqueId().toString(), e.getName(), bedrock, maxAge);
         String kick = null;
         if (must && s.state.equals("unlinked"))
-            kick = "You need the CheatCheck app to play here.\n\n" + howTo(s.code) + "\n\nEnter these in the app, then join again.";
+            kick = "You need the CheatCheck app to play here.\n\n" + howTo(s.code) + "\n\nEnter the code in the app, then join again.";
         else if (must && s.state.equals("stale"))
             kick = "Your last check is too old.\n\nMake sure the CheatCheck app is running, wait 30 seconds, then join again.";
         else if (kickCheats && s.state.equals("high"))
