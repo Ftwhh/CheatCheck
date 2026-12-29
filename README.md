@@ -22,6 +22,11 @@ Checks players' devices for Minecraft cheats when they join your server, with th
 The browser shows a warning the first time, because the plugin makes its own certificate. That is expected.
 The apps remember that certificate, so do not delete `certificate.p12`, or every player has to link again.
 
+#### Networks with a lobby
+
+Install CheatCheck on the lobby only. In `velocity.toml`, `try` should list just the lobby, or a player the lobby
+turns away is sent to the next server instead. The app can still link for 30 minutes after a player leaves the lobby.
+
 ### 2. Build the apps
 
 Open Actions, Build, Run workflow, and download the results. 

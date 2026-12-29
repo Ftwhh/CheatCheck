@@ -98,7 +98,7 @@ final class Panel {
         }
     }
 
-    /** Where a player is connected from. Only kept in memory, and dropped when they leave. */
+    /** Where a player is connected from. Only kept in memory, for up to 30 minutes after they leave. */
     private static final class Seen {
         String ip;
         long until;
@@ -240,8 +240,10 @@ final class Panel {
         online.put(uuid, s);
     }
 
+    /** Leaving a lobby usually means moving to another server on the same network, so the app may still link. */
     synchronized void left(String uuid) {
-        online.remove(uuid);
+        Seen s = online.get(uuid);
+        if (s != null) s.until = System.currentTimeMillis() + 30 * MINUTE;
     }
 
     /** Behind a proxy or container everyone can share one inner address, so those never count as a match. */

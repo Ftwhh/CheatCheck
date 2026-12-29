@@ -25,6 +25,8 @@ import java.util.UUID;
 /** Runs the CheatCheck website and connects it to the Minecraft server. */
 public final class CheatCheckPlugin extends JavaPlugin implements Listener {
     private volatile Panel panel;
+    /** Players whose app linked while they were on another server. Only used on the server thread. */
+    private final java.util.Map<String, String> untold = new java.util.HashMap<>();
 
     // Copied from config.yml so the login thread never reads the live config.
     private volatile String address = "", appLink = "";
@@ -138,7 +140,9 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         if (!isEnabled()) return;
         Bukkit.getScheduler().runTask(this, () -> {
             Player p = Bukkit.getPlayer(UUID.fromString(uuid));
-            if (p != null) p.sendMessage(ChatColor.GREEN + "CheatCheck linked to your " + device + " device. " + ChatColor.GRAY + "Not yours? Type /cheatcheck unlink");
+            // On another server right now: tell them when they are back, so a wrong link gets noticed.
+            if (p == null) untold.put(uuid, device);
+            else p.sendMessage(ChatColor.GREEN + "CheatCheck linked to your " + device + " device. " + ChatColor.GRAY + "Not yours? Type /cheatcheck unlink");
         });
     }
 
@@ -176,6 +180,8 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         Player pl = e.getPlayer();
         Panel p = panel;
         if (p == null || exempt.contains(pl.getName().toLowerCase(Locale.ROOT))) return;
+        String device = untold.remove(pl.getUniqueId().toString());
+        if (device != null) linked(pl.getUniqueId().toString(), device);
         Device on = Device.of(pl.getUniqueId());
         Panel.Status s = p.joined(pl.getUniqueId().toString(), pl.getName(), on, maxAge);
         if (pl.getAddress() != null) p.seen(pl.getUniqueId().toString(), pl.getAddress().getAddress(), 0);
