@@ -30,6 +30,16 @@ set `DATA_FILE` to a path on permanent storage.
 
 Never put the webhook link or the secrets in the apps or in GitHub files.
 
+#### Free option: Render
+
+Open `https://render.com/deploy?repo=https://github.com/Ftwhh/CheatCheck`, sign in, and enter a staff password
+(12 characters or more) and your Discord webhook. `render.yaml` sets the rest. Copy `PLUGIN_KEY` from the service's
+Environment page into the plugin config.
+
+The free plan erases saved data whenever it restarts. Linked devices keep working and scan again by themselves, but
+results, "Allow" choices, custom rules and staff unlinks are lost. Put rules you want to keep in
+`core/resources/signatures.txt`. To unlink every device for good, change `PLUGIN_KEY`.
+
 ### 2. Build the apps and plugin
 
 1. Put the contents of this folder at the top level of a GitHub repository, including the hidden `.github` folder.

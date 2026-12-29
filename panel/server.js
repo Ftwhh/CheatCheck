@@ -47,8 +47,10 @@ const count = v => Math.max(0, Math.min(1e7, Number(v) | 0));
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 function limit(kind, req, max) {
+  // IP_HEADER is for hosts that name the visitor in their own header (Render: cf-connecting-ip).
   // Behind a proxy such as Caddy, the last forwarded address is the one the proxy itself added.
-  const fwd = env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+  const fwd = (env.IP_HEADER && String(req.headers[env.IP_HEADER] || '').trim())
+    || (env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim());
   const key = kind + ' ' + (fwd || req.socket.remoteAddress);
   const now = Date.now();
   let t = tries.get(key);
@@ -80,10 +82,30 @@ function needPlugin(req) {
   if (!same(bearer(req), env.PLUGIN_KEY)) throw new Fail(401, 'Wrong plugin key');
 }
 
+// Device tokens are signed, so links keep working after a free host wipes data.json.
+// Changing PLUGIN_KEY unlinks every device.
+const sign = s => crypto.createHmac('sha256', 'device-link ' + env.PLUGIN_KEY).update(s).digest('hex');
+const blank = uuid => ({ uuid, findings: [], allowed: [], token: null, device: '', checked: 0, lastScan: 0 });
+
+function makeToken(p) {
+  const body = Buffer.from(JSON.stringify([p.uuid, p.name, p.device, p.edition, Date.now(), crypto.randomInt(1e9)])).toString('base64url');
+  return body + '.' + sign(body);
+}
+
 function needApp(req) {
-  const t = bearer(req), h = t && sha(t);
-  const p = h && Object.values(db.players).find(x => x.token === h);
-  if (!p) throw new Fail(401, 'This device is not linked');
+  const no = new Fail(401, 'This device is not linked');
+  const t = bearer(req), [body, sig] = t.split('.');
+  if (!sig || !same(sig, sign(body))) throw no;
+  const [uuid, name, device, edition, issued] = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  let p = db.players[uuid];
+  if (p && p.token) {
+    if (p.token !== sha(t)) throw no;
+    return p;
+  }
+  if (p && p.unlinkedAt >= issued) throw no;
+  p = db.players[uuid] ??= blank(uuid);
+  Object.assign(p, { name: p.name || name, edition: p.edition || edition, device, token: sha(t), agreed: issued, want: true });
+  save();
   return p;
 }
 
@@ -149,7 +171,7 @@ const routes = {
     const b = await body(req);
     const uuid = String(b.uuid || '').toLowerCase();
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(uuid)) throw new Fail(400, 'Bad uuid');
-    const p = db.players[uuid] ??= { uuid, findings: [], allowed: [], token: null, device: '', checked: 0, lastScan: 0 };
+    const p = db.players[uuid] ??= blank(uuid);
     p.name = text(b.name, 40);
     p.edition = b.bedrock ? 'Bedrock' : 'Java';
     p.lastJoin = Date.now();
@@ -177,9 +199,11 @@ const routes = {
     const c = codes.get(code);
     if (!c || c.until < Date.now()) throw new Fail(400, 'That code is wrong or expired. Join the server for a new one.');
     codes.delete(code);
-    const p = db.players[c.uuid], token = crypto.randomBytes(32).toString('hex');
+    const p = db.players[c.uuid];
     if (!p) throw new Fail(400, 'Join the server for a new code.');
-    Object.assign(p, { token: sha(token), device: text(b.device, 60), agreed: Date.now(), want: true, lastScan: 0 });
+    p.device = text(b.device, 60);
+    const token = makeToken(p);
+    Object.assign(p, { token: sha(token), agreed: Date.now(), want: true, lastScan: 0 });
     event(p, 'linked ' + p.device);
     save();
     return kv({ token, name: p.name });
@@ -211,7 +235,7 @@ const routes = {
   },
   async 'POST /api/app/unlink'(req) {
     const p = needApp(req);
-    p.token = null; p.want = false;
+    p.token = null; p.want = false; p.unlinkedAt = Date.now();
     event(p, 'stopped the checks and unlinked');
     save();
     return kv({ ok: 1 });
@@ -258,7 +282,7 @@ const routes = {
       const p = Object.hasOwn(db.players, String(b.uuid)) && db.players[b.uuid];
       if (!p) throw new Fail(404, 'No such player');
       if (b.do === 'scan') p.want = !!p.token;
-      else if (b.do === 'unlink') { p.token = null; p.want = false; }
+      else if (b.do === 'unlink') { p.token = null; p.want = false; p.unlinkedAt = Date.now(); }
       else if (b.do === 'delete') delete db.players[b.uuid];
       else if (b.do === 'allow') {
         const k = String(b.key);
@@ -299,7 +323,7 @@ http.createServer(async (req, res) => {
 function tidy() {
   const now = Date.now();
   for (const [id, p] of Object.entries(db.players))
-    if (Math.max(p.lastJoin || 0, p.lastScan) < now - KEEP_DAYS * DAY) delete db.players[id];
+    if (Math.max(p.lastJoin || 0, p.lastScan, p.agreed || 0) < now - KEEP_DAYS * DAY) delete db.players[id];
   for (const [k, t] of tries) if (t.until < now) tries.delete(k);
   for (const [s, until] of sessions) if (until < now) sessions.delete(s);
   save();
