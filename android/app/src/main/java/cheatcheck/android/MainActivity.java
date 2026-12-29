@@ -53,8 +53,14 @@ public final class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            boolean on = !token().isEmpty();
+            if (on != (linked.getVisibility() == View.VISIBLE) || !waitingKey().isEmpty()) refresh();
+            if (WatchService.needsCode && !on) {
+                WatchService.needsCode = false;
+                showCode(true);
+            }
             work(false);
-            ui.postDelayed(this, POLL_MS);
+            ui.postDelayed(this, on ? POLL_MS : 2000);
         }
     };
 
@@ -64,8 +70,8 @@ public final class MainActivity extends Activity {
     private LinearLayout setup, linked;
     private EditText code;
     private CheckBox agree;
-    private Button downloads, linkButton;
-    private TextView linkedAs, status, results;
+    private Button downloads, linkButton, useCode;
+    private TextView codeLabel, linkedAs, status, results;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -91,22 +97,39 @@ public final class MainActivity extends Activity {
 
         setup = card(all);
         text(setup, "Link this phone", 22, SNOW, true, 0);
-        text(setup, "Join the server, then type the code you see in chat.", 15, DIM, false, 4);
-        text(setup, "Code from chat", 14, SNOW, true, 18);
-        code = input(setup, 24, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        text(setup, "Tick the box and tap Link. It finds you by itself when you are on the server.", 15, DIM, false, 4);
         agree = new CheckBox(this);
         agree.setText("I agree to the checks listed below");
         agree.setTextColor(SNOW);
         agree.setTextSize(16);
         agree.setButtonTintList(ColorStateList.valueOf(GOLD));
         agree.setMinHeight(dp(48));
+        agree.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!agree.isChecked() && !waitingKey().isEmpty()) {
+                    Checker.forget(MainActivity.this);
+                    tell("Stopped. Nothing is checked.");
+                }
+            }
+        });
         add(setup, agree, 12);
+        codeLabel = text(setup, "Code (type /cheatcheck in game to see it)", 14, SNOW, true, 14);
+        code = input(setup, 24, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         linkButton = button(setup, "Link this phone", GOLD, INK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 link();
             }
         });
+
+        useCode = button(setup, "Not linking? Use a code", 0, DIM, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCode(true);
+            }
+        });
+        showCode(false);
 
         linked = card(all);
         linkedAs = text(linked, "", 22, SNOW, true, 0);
@@ -246,6 +269,16 @@ public final class MainActivity extends Activity {
         return b;
     }
 
+    private void showCode(boolean on) {
+        codeLabel.setVisibility(on ? View.VISIBLE : View.GONE);
+        code.setVisibility(on ? View.VISIBLE : View.GONE);
+        useCode.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
+    private String waitingKey() {
+        return Checker.prefs(this).getString("waiting", "");
+    }
+
     private String token() {
         return Checker.prefs(this).getString("token", "");
     }
@@ -261,14 +294,15 @@ public final class MainActivity extends Activity {
         downloads.setVisibility(Checker.canReadDownloads(this) ? View.GONE : View.VISIBLE);
         results.setText(Checker.prefs(this).getString("last", "No scan yet. Whatever is sent to staff is shown here."));
         linkedAs.setText("Linked to " + Checker.prefs(this).getString("name", ""));
-        tell("");
+        if (!on && !waitingKey().isEmpty()) agree.setChecked(true);
+        tell(on || waitingKey().isEmpty() ? "" : WatchService.waitingNote);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
-        if (!token().isEmpty()) Checker.watch(this);
+        if (!token().isEmpty() || !waitingKey().isEmpty()) Checker.watch(this);
         ui.post(tick);
     }
 
@@ -337,7 +371,10 @@ public final class MainActivity extends Activity {
         }
         final String typed = code.getText().toString().trim();
         if (typed.isEmpty()) {
-            tell("Type the code first. Join the server and look in chat.");
+            // No code: the background service asks until the server recognizes this player.
+            if (waitingKey().isEmpty()) Checker.prefs(this).edit().putString("waiting", Api.Waiting.newKey()).apply();
+            WatchService.waitingNote = "Looking for you on the server...";
+            startWatching();
             return;
         }
         linkButton.setEnabled(false);
@@ -350,9 +387,7 @@ public final class MainActivity extends Activity {
                     String where = Api.currentRelay();
                     api = new Api(where, null);
                     Map<String, String> r = api.link(typed, "Android " + Build.VERSION.RELEASE);
-                    Checker.prefs(MainActivity.this).edit().putString("relay", where).putString("pin", api.pin()).putString("name", r.get("name"))
-                            .putString("token", r.get("token")).apply();
-                    Checker.schedule(MainActivity.this, true);
+                    Checker.linked(MainActivity.this, where, api.pin(), r);
                     startWatching();
                 } catch (IllegalArgumentException e) {
                     say(e.getMessage());

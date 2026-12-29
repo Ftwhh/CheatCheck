@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Windows app: links to a player, then scans when the server asks. */
 public final class Main {
-    private static final int POLL_SECONDS = 20;
+    private static final int TICK_SECONDS = 5, POLL_SECONDS = 20;
     private static final long RESCAN_NANOS = TimeUnit.MINUTES.toNanos(10);
     private static java.nio.channels.FileLock lock;
 
@@ -36,9 +36,13 @@ public final class Main {
         return t;
     });
 
-    private long lastScan;
+    private long lastScan, lastPoll;
+    private Api.Waiting waiting;
+    private boolean asked;
     private final JFrame frame = new JFrame("CheatCheck");
     private final JTextField code = new JTextField();
+    private final JLabel codeLabel = Ui.label("Code (type /cheatcheck in game to see it)", Font.BOLD, 14, Ui.SNOW);
+    private final JButton useCode = Ui.button("Not linking? Use a code", null, Ui.DIM);
     private final JCheckBox agree = new JCheckBox("I agree to these checks");
     private final JButton link = Ui.button("Link this PC", Ui.GOLD, Ui.INK);
     private final JButton scan = Ui.button("Scan now", Ui.GOLD, Ui.INK);
@@ -131,8 +135,7 @@ public final class Main {
         // Without a tray icon the window must show, so the app never runs unseen.
         boolean hide = quiet && !get("token").isEmpty() && frame.getDefaultCloseOperation() == JFrame.HIDE_ON_CLOSE;
         frame.setVisible(!hide);
-        if (get("token").isEmpty()) code.requestFocusInWindow();
-        worker.scheduleWithFixedDelay(this::poll, 2, POLL_SECONDS, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(this::poll, 1, TICK_SECONDS, TimeUnit.SECONDS);
     }
 
     private void build() {
@@ -161,15 +164,21 @@ public final class Main {
 
         JPanel setup = column(Ui.NIGHT, 0);
         put(setup, Ui.label("Link this PC", Font.BOLD, 28, Ui.SNOW), 0);
-        put(setup, Ui.text("Join the server, then type the code you see in chat.", 15, Ui.DIM), 4);
-        put(setup, Ui.label("Code from chat", Font.BOLD, 14, Ui.SNOW), 18);
-        put(setup, code, 6);
+        put(setup, Ui.text("Tick the box and click Link. It finds you by itself when you are on the server.", 15, Ui.DIM), 4);
         fact(setup, "Looks in", "Downloads, .minecraft, TLauncher, Prism, Modrinth and CurseForge folders.", 18);
         fact(setup, "Staff get", "Suspicious file names, where they were found, and how many files were checked.", 8);
         fact(setup, "Never sent", "Your files, full paths, or anything about your other files.", 8);
         fact(setup, "When", "Starts with Windows, stays in the system tray, and checks when you join and every 10 minutes. You can stop it here at any time.", 8);
         put(setup, agree, 18);
+        put(setup, codeLabel, 14);
+        put(setup, code, 6);
         put(setup, link, 14);
+        put(setup, useCode, 10);
+        showCode(false);
+        useCode.addActionListener(e -> showCode(true));
+        agree.addActionListener(e -> {
+            if (!agree.isSelected()) worker.execute(this::cancelWaiting);
+        });
         fill(setup);
 
         JPanel done = column(Ui.NIGHT, 0);
@@ -211,6 +220,67 @@ public final class Main {
         stop.addActionListener(e -> worker.execute(this::doUnlink));
         tray();
         refresh();
+    }
+
+    private void showCode(boolean on) {
+        codeLabel.setVisible(on);
+        code.setVisible(on);
+        useCode.setVisible(!on);
+        if (on) code.requestFocusInWindow();
+    }
+
+    /** The player agreed and clicked Link. The app now asks until the server recognizes them. */
+    private void startWaiting() {
+        try {
+            if (get("waiting").isEmpty()) put("waiting", Api.Waiting.newKey());
+            asked = false;
+            say("Looking for you on the server...");
+            lookForPlayer();
+        } catch (IOException e) {
+            say("Could not save the settings on this PC.");
+        }
+    }
+
+    private void cancelWaiting() {
+        waiting = null;
+        if (get("waiting").isEmpty()) return;
+        try {
+            put("waiting", null);
+            say("Stopped. Nothing is checked.");
+        } catch (IOException e) {
+            say("Could not save the settings on this PC.");
+        }
+    }
+
+    private void lookForPlayer() throws IOException {
+        if (waiting == null) waiting = new Api.Waiting(get("waiting"));
+        try {
+            Map<String, String> r = waiting.ask("Windows");
+            if (r.containsKey("token")) {
+                linked(waiting.relay, waiting.pin(), r);
+                return;
+            }
+            if (r.containsKey("wait")) say("Ready. Join the server now and it links by itself. You can close this window.");
+            else if (!asked) {
+                asked = true;
+                say("The server cannot tell which player is you. Use a code this time.");
+                SwingUtilities.invokeLater(() -> showCode(true));
+            }
+        } catch (IOException e) {
+            say(e.getMessage());
+        }
+    }
+
+    private void linked(String relay, String pin, Map<String, String> r) throws IOException {
+        waiting = null;
+        put("waiting", null);
+        put("relay", relay);
+        put("pin", pin);
+        put("name", r.get("name"));
+        put("token", r.get("token"));
+        startWithWindows(true);
+        SwingUtilities.invokeLater(this::refresh);
+        runScan();
     }
 
     private static JPanel column(Color back, int pad) {
@@ -299,7 +369,7 @@ public final class Main {
     private void refresh() {
         boolean linked = !get("token").isEmpty();
         if (linked) linkedAs.setText("Linked to " + get("name"));
-        else agree.setSelected(false);
+        else agree.setSelected(!get("waiting").isEmpty());
         cards.show(pages, linked ? "done" : "setup");
         frame.getRootPane().setDefaultButton(linked ? scan : link);
         say(linked ? "" : " ");
@@ -316,7 +386,7 @@ public final class Main {
         }
         String typed = code.getText().trim();
         if (typed.isEmpty()) {
-            say("Type the code first. Join the server and look in chat.");
+            worker.execute(this::startWaiting);
             return;
         }
         link.setEnabled(false);
@@ -327,13 +397,7 @@ public final class Main {
                 String where = Api.currentRelay();
                 api = new Api(where, null);
                 Map<String, String> r = api.link(typed, "Windows");
-                put("pin", api.pin());
-                put("relay", where);
-                put("name", r.get("name"));
-                put("token", r.get("token"));
-                startWithWindows(true);
-                SwingUtilities.invokeLater(this::refresh);
-                runScan();
+                linked(where, api.pin(), r);
             } catch (IOException | IllegalArgumentException e) {
                 say(e instanceof IOException && api != null ? api.problem((IOException) e) : e.getMessage());
             } finally {
@@ -360,7 +424,17 @@ public final class Main {
 
     private void poll() {
         String token = get("token");
-        if (token.isEmpty()) return;
+        if (token.isEmpty()) {
+            if (get("waiting").isEmpty()) return;
+            try {
+                lookForPlayer();
+            } catch (IOException | RuntimeException e) {
+                say("Could not save the settings on this PC.");
+            }
+            return;
+        }
+        if (lastPoll != 0 && System.nanoTime() - lastPoll < TimeUnit.SECONDS.toNanos(POLL_SECONDS - 1)) return;
+        lastPoll = System.nanoTime();
         try {
             boolean due = lastScan == 0 || System.nanoTime() - lastScan > RESCAN_NANOS;
             if (due || new Api(get("relay"), get("pin")).scanWanted(token)) runScan();
@@ -379,7 +453,7 @@ public final class Main {
             }
             SwingUtilities.invokeLater(() -> {
                 refresh();
-                status.setText("Staff unlinked this PC. Join the server for a new code.");
+                status.setText("This PC was unlinked. Click Link to connect it again.");
             });
         } else {
             say("Could not reach the server. Trying again soon.");

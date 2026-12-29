@@ -130,7 +130,14 @@ public final class Api {
 
     /** Swaps the code shown on the Minecraft server for this device's own token. */
     public Map<String, String> link(String code, String device) throws IOException {
-        if (base.startsWith("https://")) {
+        probe();
+        return lines(call("POST", "/api/app/link", null,
+                "{\"code\":" + Finding.quote(code) + ",\"device\":" + Finding.quote(device) + ",\"consent\":true}"));
+    }
+
+    /** Finds out once whether the server has a normal certificate or its own. */
+    private void probe() throws IOException {
+        if (base.startsWith("https://") && pin == null) {
             pin = NORMAL;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(base + "/").openConnection();
@@ -140,10 +147,56 @@ public final class Api {
                 c.disconnect();
             } catch (SSLException e) {
                 pin = null;
+            } catch (IOException e) {
+                pin = null;
+                throw e;
             }
         }
-        return lines(call("POST", "/api/app/link", null,
-                "{\"code\":" + Finding.quote(code) + ",\"device\":" + Finding.quote(device) + ",\"consent\":true}"));
+    }
+
+    /**
+     * Links without a code. The app asks again and again until the server sees a player join from the
+     * same internet connection. The player must have agreed before this is used.
+     */
+    public static final class Waiting {
+        private final String key;
+        public String relay = "";
+        private Api api;
+
+        public Waiting(String key) {
+            this.key = key;
+        }
+
+        public static String newKey() {
+            byte[] b = new byte[24];
+            new java.security.SecureRandom().nextBytes(b);
+            StringBuilder sb = new StringBuilder();
+            for (byte x : b) sb.append(String.format("%02x", x));
+            return sb.toString();
+        }
+
+        /** The answer holds token and name when linked, or many=1 when the server cannot tell players apart. */
+        public Map<String, String> ask(String device) throws IOException {
+            try {
+                if (api == null) {
+                    relay = currentRelay();
+                    api = new Api(relay, null);
+                    api.probe();
+                }
+                return lines(api.call("POST", "/api/app/auto", null,
+                        "{\"key\":" + Finding.quote(key) + ",\"device\":" + Finding.quote(device) + ",\"consent\":true}"));
+            } catch (Refused e) {
+                throw e;
+            } catch (IOException e) {
+                String why = api == null ? "Could not find the server." : api.problem(e);
+                api = null;
+                throw new IOException(why, e);
+            }
+        }
+
+        public String pin() {
+            return api == null ? "" : api.pin();
+        }
     }
 
     public boolean scanWanted(String token) throws IOException {

@@ -31,10 +31,16 @@ After changing your IP or port, edit that file. New links use it straight away, 
 
 ### 3. What a player does
 
-1. Joins the server and gets a code.
-2. Opens the app, agrees, and enters the code. This is needed once.
+1. Opens the app, ticks the box and taps **Link**. This is needed once.
+2. Joins the server. The app finds them by itself, because both use the same internet connection.
 3. On Windows, keeps the app in a permanent folder before linking, because it starts itself from there.
 4. On Android, allows Downloads and adds the launcher folder (Zalith, Pojav).
+
+If two unlinked players share one connection, or the app uses a VPN the game does not, the app asks for a code instead.
+`/cheatcheck` shows it. A player who was linked to the wrong device types `/cheatcheck unlink`.
+
+With Velocity, turn on player information forwarding. Without it the plugin sees Velocity's address for everyone
+and nobody links by themselves.
 
 ## Letting players in without the app
 

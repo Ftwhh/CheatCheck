@@ -113,9 +113,15 @@ final class Checker {
         }
     }
 
+    static void linked(Context c, String relay, String pin, java.util.Map<String, String> r) {
+        prefs(c).edit().remove("waiting").putString("relay", relay).putString("pin", pin)
+                .putString("name", r.get("name")).putString("token", r.get("token")).apply();
+        schedule(c, true);
+    }
+
     static void forget(Context c) {
         schedule(c, false);
         c.stopService(new Intent(c, WatchService.class));
-        prefs(c).edit().remove("token").remove("name").remove("last").apply();
+        prefs(c).edit().remove("token").remove("name").remove("last").remove("waiting").apply();
     }
 }

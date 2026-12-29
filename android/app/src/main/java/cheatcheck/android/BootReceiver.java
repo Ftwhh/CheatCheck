@@ -10,6 +10,6 @@ public final class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
-        if (!Checker.prefs(c).getString("token", "").isEmpty()) Checker.watch(c);
+        if (!Checker.prefs(c).getString("token", "").isEmpty() || !Checker.prefs(c).getString("waiting", "").isEmpty()) Checker.watch(c);
     }
 }

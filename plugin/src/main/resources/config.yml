@@ -15,7 +15,12 @@ https: true
 discord-webhook: ""
 
 # Shown to players who do not have the app.
-app-download-link: "ask staff"
+app-download-link: "https://discord.gg/TBd4QcgqH5"
+
+# Players tap Link in the app and it finds them by their internet connection. No code needed.
+# If two unlinked players share one connection, the app asks for a code instead.
+# With Velocity, player IP forwarding must be on, or the plugin only sees Velocity's address.
+auto-link: true
 
 # false = players without the app can join, and staff are told.
 # true  = players without the app cannot join. They see a code to link it.

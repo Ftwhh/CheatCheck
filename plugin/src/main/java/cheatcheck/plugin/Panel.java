@@ -12,6 +12,7 @@ import com.sun.net.httpserver.HttpsServer;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -97,6 +98,18 @@ final class Panel {
         }
     }
 
+    /** Where a player is connected from. Only kept in memory, and dropped when they leave. */
+    private static final class Seen {
+        String ip;
+        long until;
+    }
+
+    /** An app whose owner tapped Link and is waiting to be recognized. */
+    private static final class App {
+        String ip, device, answer;
+        long until;
+    }
+
     private static final class Expiring {
         String value;
         long until;
@@ -121,25 +134,30 @@ final class Panel {
     private final byte[] page;
     private final boolean secure;
     private final String webhook;
-    private final BiConsumer<String, String> alert;
+    private final BiConsumer<String, String> alert, linked;
+    private final boolean autoLink;
     private final Logger log;
     private final Gson gson = new Gson();
     private final SecureRandom rng = new SecureRandom();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final Map<String, Expiring> codes = new HashMap<>(), keys = new HashMap<>(), sessions = new HashMap<>(), tries = new HashMap<>();
+    private final Map<String, Seen> online = new HashMap<>();
+    private final Map<String, App> waiting = new HashMap<>();
     private final HttpServer web;
     private final ExecutorService pool = Executors.newFixedThreadPool(16);
     private Db db = new Db();
     private boolean dirty;
 
     Panel(File folder, int port, boolean https, boolean secure, String webhook, String baseRules, byte[] page,
-          BiConsumer<String, String> alert, Logger log) throws IOException, GeneralSecurityException {
+          boolean autoLink, BiConsumer<String, String> alert, BiConsumer<String, String> linked, Logger log) throws IOException, GeneralSecurityException {
         this.folder = folder;
         this.secure = secure;
         this.webhook = webhook;
         this.baseRules = baseRules;
         this.page = page;
         this.alert = alert;
+        this.linked = linked;
+        this.autoLink = autoLink;
         this.log = log;
         File data = new File(folder, "data.json");
         if (data.isFile()) {
@@ -210,6 +228,83 @@ final class Panel {
         for (Finding f : p.open()) labels.add(f.label);
         s.found = String.join(", ", labels);
         return s;
+    }
+
+    /** minutes 0 means until left() is called. */
+    synchronized void seen(String uuid, InetAddress from, int minutes) {
+        if (from == null || !isPublic(from)) return;
+        Seen s = new Seen();
+        s.ip = from.getHostAddress();
+        s.until = minutes == 0 ? Long.MAX_VALUE : System.currentTimeMillis() + minutes * MINUTE;
+        online.put(uuid, s);
+    }
+
+    synchronized void left(String uuid) {
+        online.remove(uuid);
+    }
+
+    /** Behind a proxy or container everyone can share one inner address, so those never count as a match. */
+    private static boolean isPublic(InetAddress a) {
+        byte[] b = a.getAddress();
+        boolean carrier = b.length == 4 && (b[0] & 255) == 100 && (b[1] & 192) == 64;
+        boolean local6 = b.length == 16 && (b[0] & 254) == 252;
+        return !(a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress() || carrier || local6);
+    }
+
+    private String link(Player p, String device) {
+        String token = random(48);
+        p.token = sha(token);
+        p.device = device;
+        p.agreed = System.currentTimeMillis();
+        p.lastScan = 0;
+        p.want = true;
+        event(p, "linked " + p.device, true);
+        return "token=" + token + "\nname=" + p.name + "\n";
+    }
+
+    /** Links when exactly one unlinked player and exactly one waiting app share an internet connection. */
+    private String auto(HttpExchange x, JsonObject in) throws Fail {
+        limit("auto", x, 2400);
+        if (in.get("consent") == null || !in.get("consent").getAsBoolean()) throw new Fail(400, "The player must agree first");
+        String key = text(in, "key", 100);
+        if (key.length() < 32) throw new Fail(400, "Bad request");
+        InetAddress from = x.getRemoteAddress().getAddress();
+        if (!autoLink || !isPublic(from)) return "code=1\n";
+        long now = System.currentTimeMillis();
+        waiting.values().removeIf(a -> a.until < now);
+        online.values().removeIf(s -> s.until < now);
+        App me = waiting.computeIfAbsent(key, k -> new App());
+        // The same answer is given again for a minute, in case the first one got lost on a bad connection.
+        if (me.answer != null) return me.answer;
+        me.ip = from.getHostAddress();
+        me.device = text(in, "device", 60);
+        me.until = now + 45000;
+        int apps = 0;
+        for (App a : waiting.values()) if (a.answer == null && me.ip.equals(a.ip)) apps++;
+        Player match = null;
+        int players = 0;
+        for (Map.Entry<String, Seen> e : online.entrySet()) {
+            Player p = db.players.get(e.getKey());
+            if (p != null && p.token == null && e.getValue().ip.equals(me.ip)) {
+                match = p;
+                players++;
+            }
+        }
+        if (players == 0) return "wait=1\n";
+        if (players > 1 || apps > 1) return "many=1\n";
+        me.answer = link(match, me.device);
+        me.until = now + MINUTE;
+        linked.accept(match.uuid, me.device);
+        return me.answer;
+    }
+
+    synchronized boolean unlink(String uuid) {
+        Player p = db.players.get(uuid);
+        if (p == null || p.token == null) return false;
+        p.token = null;
+        p.want = false;
+        event(p, "unlinked the app in game", true);
+        return true;
     }
 
     private String code(String uuid) {
@@ -316,15 +411,9 @@ final class Panel {
             Expiring c = codes.remove(text(in, "code", 40).toUpperCase().replaceAll("[^A-Z0-9]", ""));
             Player p = c == null || c.over() ? null : db.players.get(c.value);
             if (p == null) throw new Fail(400, "That code is wrong or expired. Join the server for a new one.");
-            String token = random(48);
-            p.token = sha(token);
-            p.device = text(in, "device", 60);
-            p.agreed = System.currentTimeMillis();
-            p.lastScan = 0;
-            p.want = true;
-            event(p, "linked " + p.device, true);
-            return "token=" + token + "\nname=" + p.name + "\n";
+            return link(p, text(in, "device", 60));
         }
+        if (what.equals("POST /api/app/auto")) return auto(x, in);
         String auth = x.getRequestHeaders().getFirst("Authorization");
         String hash = auth != null && auth.startsWith("Bearer ") ? sha(auth.substring(7)) : null;
         Player p = null;

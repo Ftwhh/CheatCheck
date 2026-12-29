@@ -10,6 +10,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
@@ -56,6 +57,7 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         if (!a.isEmpty() && !a.contains("://")) a = (https ? "https://" : "http://") + a;
         address = a;
         appLink = getConfig().getString("app-download-link", "").trim();
+        if (!appLink.startsWith("http")) appLink = "https://discord.gg/TBd4QcgqH5";
         require = getConfig().getBoolean("require-app", false);
         requireBedrock = getConfig().getBoolean("require-app-for-bedrock", false);
         kickCheats = getConfig().getBoolean("kick-when-cheat-found", false);
@@ -73,7 +75,9 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         try {
             panel = new Panel(getDataFolder(), port, https, https || a.startsWith("https://"), hook,
                     new String(file("signatures.txt"), StandardCharsets.UTF_8), file("web/index.html"),
-                    this::alert, getLogger());
+                    getConfig().getBoolean("auto-link", true), this::alert, this::linked, getLogger());
+            for (Player on : Bukkit.getOnlinePlayers())
+                if (on.getAddress() != null) panel.seen(on.getUniqueId().toString(), on.getAddress().getAddress(), 0);
             getLogger().info("Website is running on port " + port + ".");
             if (address.isEmpty()) getLogger().warning("Set \"address\" in config.yml, for example play.example.com:" + port);
             return true;
@@ -107,7 +111,14 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         } else if (s instanceof Player && p != null) {
             Player pl = (Player) s;
             Panel.Status st = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
-            if (st.state.equals("unlinked")) invite(pl, st.code);
+            if (what.equals("unlink")) {
+                s.sendMessage(p.unlink(pl.getUniqueId().toString()) ? ChatColor.GREEN + "Unlinked." : ChatColor.GRAY + "No app is linked to you.");
+                return true;
+            }
+            if (st.state.equals("unlinked")) {
+                invite(pl);
+                s.sendMessage(ChatColor.GRAY + "If it does not find you, type this code in the app: " + ChatColor.WHITE + st.code);
+            }
             else s.sendMessage(ChatColor.GREEN + "Your CheatCheck app is linked.");
             if (admin) s.sendMessage(ChatColor.GRAY + "Staff: /cheatcheck panel, /cheatcheck reload");
         } else s.sendMessage("Use: cheatcheck panel, cheatcheck reload");
@@ -119,13 +130,24 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         return id.getMostSignificantBits() == 0;
     }
 
-    private String howTo(String code) {
-        return "Download: " + appLink + "\nCode: " + code;
+    private void invite(Player p) {
+        p.sendMessage(ChatColor.GOLD + "This server uses the CheatCheck app. " + ChatColor.WHITE + "Open the app and tap Link. It finds you by itself.");
+        if (!appLink.isEmpty()) p.sendMessage(ChatColor.GRAY + "No app yet? Get it here: " + appLink);
     }
 
-    private void invite(Player p, String code) {
-        p.sendMessage(ChatColor.YELLOW + "This server uses the CheatCheck app.");
-        for (String l : howTo(code).split("\n")) p.sendMessage(ChatColor.WHITE + l);
+    /** Called from the website's threads after an app found its player. */
+    private void linked(String uuid, String device) {
+        if (!isEnabled()) return;
+        Bukkit.getScheduler().runTask(this, () -> {
+            Player p = Bukkit.getPlayer(UUID.fromString(uuid));
+            if (p != null) p.sendMessage(ChatColor.GREEN + "CheatCheck linked to your " + device + " device. " + ChatColor.GRAY + "Not yours? Type /cheatcheck unlink");
+        });
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        Panel p = panel;
+        if (p != null) p.left(e.getPlayer().getUniqueId().toString());
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -136,9 +158,12 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         boolean bedrock = isBedrock(e.getUniqueId()), must = require && (requireBedrock || !bedrock);
         if (!must && !kickCheats) return;
         Panel.Status s = p.joined(e.getUniqueId().toString(), e.getName(), bedrock, maxAge);
+        // A blocked player is remembered for a few minutes, so the app can still find them.
+        if (s.state.equals("unlinked")) p.seen(e.getUniqueId().toString(), e.getAddress(), 5);
         String kick = null;
         if (must && s.state.equals("unlinked"))
-            kick = "You need the CheatCheck app to play here.\n\n" + howTo(s.code) + "\n\nEnter the code in the app, then join again.";
+            kick = "You need the CheatCheck app to play here.\n\nGet it: " + appLink + "\n\nOpen the app, tap Link, wait until it says Linked, then join again."
+                    + "\n\nIf it does not find you, use this code: " + s.code;
         else if (must && s.state.equals("stale"))
             kick = "Your last check is too old.\n\nMake sure the CheatCheck app is running, wait 30 seconds, then join again.";
         else if (kickCheats && s.state.equals("high"))
@@ -152,8 +177,9 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         Panel p = panel;
         if (p == null || exempt.contains(pl.getName().toLowerCase(Locale.ROOT))) return;
         Panel.Status s = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
+        if (pl.getAddress() != null) p.seen(pl.getUniqueId().toString(), pl.getAddress().getAddress(), 0);
         if (s.state.equals("unlinked")) {
-            invite(pl, s.code);
+            invite(pl);
             staff(ChatColor.GRAY + pl.getName() + " joined without the CheatCheck app.");
         } else if (s.found != null && !s.found.isEmpty()) {
             staff((s.state.equals("high") ? ChatColor.RED : ChatColor.GOLD) + pl.getName() + " joined with: " + s.found);

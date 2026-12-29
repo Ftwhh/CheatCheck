@@ -25,7 +25,7 @@ import cheatcheck.core.Api;
  * Android requires a visible notification for this, so the player always knows it is running.
  */
 public final class WatchService extends Service {
-    private static final long POLL_MS = 20000;
+    private static final long POLL_MS = 20000, WAIT_MS = 5000;
     private static final long RESCAN_MS = 10 * 60 * 1000;
     private static final String CHANNEL = "watch";
 
@@ -33,6 +33,10 @@ public final class WatchService extends Service {
     private Handler worker;
     private long lastScan;
     private volatile boolean stopped;
+    private Api.Waiting waiting;
+    /** Shown in the open app while it looks for the player. */
+    static volatile String waitingNote = "";
+    static volatile boolean needsCode;
 
     private final Runnable check = new Runnable() {
         @Override
@@ -41,7 +45,13 @@ public final class WatchService extends Service {
             try {
                 String token = Checker.prefs(c).getString("token", "");
                 if (token.isEmpty()) {
-                    stopSelf();
+                    String key = Checker.prefs(c).getString("waiting", "");
+                    if (key.isEmpty()) {
+                        stopSelf();
+                        return;
+                    }
+                    lookForPlayer(c, key);
+                    if (!stopped) worker.postDelayed(this, WAIT_MS);
                     return;
                 }
                 // Nobody is playing with the screen off, so save the battery.
@@ -64,6 +74,28 @@ public final class WatchService extends Service {
         }
     };
 
+    /** The player agreed and tapped Link. Ask until the server recognizes them. */
+    private void lookForPlayer(Context c, String key) {
+        try {
+            if (waiting == null) waiting = new Api.Waiting(key);
+            java.util.Map<String, String> r = waiting.ask("Android " + Build.VERSION.RELEASE);
+            if (r.containsKey("token")) {
+                // The player may have cancelled while the answer was on its way.
+                if (Checker.prefs(c).getString("waiting", "").isEmpty()) return;
+                Checker.linked(c, waiting.relay, waiting.pin(), r);
+                waiting = null;
+                waitingNote = "";
+            } else if (r.containsKey("wait")) {
+                waitingNote = "Ready. Join the server now and it links by itself.";
+            } else {
+                needsCode = true;
+                waitingNote = "The server cannot tell which player is you. Use a code this time.";
+            }
+        } catch (IOException | RuntimeException e) {
+            waitingNote = e.getMessage() == null ? "Trying again soon." : e.getMessage();
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -77,7 +109,7 @@ public final class WatchService extends Service {
         }
         Notification n = b.setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("CheatCheck is on")
-                .setContentText("Checks for cheats when you join the server. Tap to see results or stop.")
+                .setContentText("Links and checks when you join the server. Tap to see results or stop.")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)
                 .build();
