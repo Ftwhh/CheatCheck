@@ -13,26 +13,22 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
 import java.util.UUID;
 
-/** Asks the panel about each player who joins and passes alerts to staff. */
+/** Runs the CheatCheck website and connects it to the Minecraft server. */
 public final class CheatCheckPlugin extends JavaPlugin implements Listener {
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-    private volatile String lastEvent;
+    private volatile Panel panel;
 
     // Copied from config.yml so the login thread never reads the live config.
-    private volatile String panel, key, appLink;
+    private volatile String address = "", appLink = "";
     private volatile boolean require, requireBedrock, kickCheats;
-    private volatile int maxAge;
+    private volatile int maxAge = 60;
     private volatile List<String> exempt = new ArrayList<>();
 
     @Override
@@ -40,29 +36,81 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         load();
         getServer().getPluginManager().registerEvents(this, this);
-        getServer().getScheduler().runTaskTimerAsynchronously(this, this::pollEvents, 100L, 300L);
-    }
-
-    private void load() {
-        reloadConfig();
-        String p = getConfig().getString("panel-url", "").trim();
-        panel = p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
-        key = getConfig().getString("plugin-key", "").trim();
-        appLink = getConfig().getString("app-download-link", "");
-        require = getConfig().getBoolean("require-app", false);
-        requireBedrock = getConfig().getBoolean("require-app-for-bedrock", false);
-        kickCheats = getConfig().getBoolean("kick-when-cheat-found", false);
-        maxAge = getConfig().getInt("max-scan-age-minutes", 60);
-        List<String> names = new ArrayList<>();
-        for (String n : getConfig().getStringList("exempt-players")) names.add(n.toLowerCase());
-        exempt = names;
-        lastEvent = null;
+        getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
+            Panel p = panel;
+            if (p != null) p.save();
+        }, 200L, 200L);
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        load();
-        sender.sendMessage(ChatColor.GREEN + "CheatCheck settings reloaded.");
+    public void onDisable() {
+        if (panel != null) panel.stop();
+        panel = null;
+    }
+
+    private boolean load() {
+        reloadConfig();
+        boolean https = getConfig().getBoolean("https", true);
+        int port = getConfig().getInt("port", 8164);
+        String a = getConfig().getString("address", "").trim().replaceAll("/+$", "");
+        if (!a.isEmpty() && !a.contains("://")) a = (https ? "https://" : "http://") + a;
+        address = a;
+        appLink = getConfig().getString("app-download-link", "").trim();
+        require = getConfig().getBoolean("require-app", false);
+        requireBedrock = getConfig().getBoolean("require-app-for-bedrock", false);
+        kickCheats = getConfig().getBoolean("kick-when-cheat-found", false);
+        maxAge = Math.max(15, getConfig().getInt("max-scan-age-minutes", 60));
+        List<String> names = new ArrayList<>();
+        for (String n : getConfig().getStringList("exempt-players")) names.add(n.toLowerCase(Locale.ROOT));
+        exempt = names;
+        String hook = getConfig().getString("discord-webhook", "").trim();
+        if (!hook.isEmpty() && !hook.matches("https://(\\w+\\.)?discord(app)?\\.com/api/webhooks/\\S+")) {
+            getLogger().warning("discord-webhook is not a Discord webhook link, so it is ignored.");
+            hook = "";
+        }
+        if (panel != null) panel.stop();
+        panel = null;
+        try {
+            panel = new Panel(getDataFolder(), port, https, https || a.startsWith("https://"), hook,
+                    new String(file("signatures.txt"), StandardCharsets.UTF_8), file("web/index.html"),
+                    this::alert, getLogger());
+            getLogger().info("Website is running on port " + port + ".");
+            if (address.isEmpty()) getLogger().warning("Set \"address\" in config.yml, for example play.example.com:" + port);
+            return true;
+        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+            getLogger().severe("Could not start the website on port " + port + ": " + e.getMessage());
+            return false;
+        }
+    }
+
+    private byte[] file(String name) throws IOException {
+        try (InputStream in = getResource(name)) {
+            if (in == null) throw new IOException(name + " is missing from the plugin");
+            return in.readAllBytes();
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender s, Command command, String label, String[] args) {
+        String what = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        boolean admin = s.hasPermission("cheatcheck.admin");
+        Panel p = panel;
+        if (what.equals("reload") && admin) {
+            s.sendMessage(load() ? ChatColor.GREEN + "CheatCheck reloaded." : ChatColor.RED + "The website could not start. See the console.");
+        } else if (what.equals("panel") && admin) {
+            if (p == null) s.sendMessage(ChatColor.RED + "The website is not running. See the console.");
+            else if (address.isEmpty()) s.sendMessage(ChatColor.RED + "Set \"address\" in plugins/CheatCheck/config.yml first, then type /cheatcheck reload.");
+            else {
+                s.sendMessage(ChatColor.GREEN + "Open this link within 10 minutes. It works once, so do not share it:");
+                s.sendMessage(address + "/#" + p.loginKey(s.getName()));
+            }
+        } else if (s instanceof Player && p != null) {
+            Player pl = (Player) s;
+            Panel.Status st = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
+            if (st.state.equals("unlinked")) invite(pl, st.code);
+            else s.sendMessage(ChatColor.GREEN + "Your CheatCheck app is linked.");
+            if (admin) s.sendMessage(ChatColor.GRAY + "Staff: /cheatcheck panel, /cheatcheck reload");
+        } else s.sendMessage("Use: cheatcheck panel, cheatcheck reload");
         return true;
     }
 
@@ -71,104 +119,57 @@ public final class CheatCheckPlugin extends JavaPlugin implements Listener {
         return id.getMostSignificantBits() == 0;
     }
 
-    private Map<String, String> ask(UUID id, String name) throws IOException, InterruptedException {
-        String body = "{\"uuid\":\"" + id + "\",\"name\":\"" + name.replaceAll("[\"\\\\\\p{Cntrl}]", "") + "\",\"bedrock\":"
-                + isBedrock(id) + ",\"maxAge\":" + maxAge + "}";
-        return parse(send(HttpRequest.newBuilder(URI.create(panel + "/api/plugin/join"))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body))));
+    private String howTo(String code) {
+        return "Download: " + appLink + "\nAddress: " + address.replace("https://", "") + "\nCode: " + code;
     }
 
-    private String send(HttpRequest.Builder b) throws IOException, InterruptedException {
-        HttpResponse<String> r = http.send(b.header("Authorization", "Bearer " + key).timeout(Duration.ofSeconds(4)).build(),
-                HttpResponse.BodyHandlers.ofString());
-        if (r.statusCode() != 200) throw new IOException("the panel answered " + r.statusCode());
-        return r.body();
+    private void invite(Player p, String code) {
+        p.sendMessage(ChatColor.YELLOW + "This server uses the CheatCheck app.");
+        for (String l : howTo(code).split("\n")) p.sendMessage(ChatColor.WHITE + l);
     }
 
-    private static Map<String, String> parse(String text) {
-        Map<String, String> m = new HashMap<>();
-        for (String l : text.split("\n")) {
-            int eq = l.indexOf('=');
-            if (eq > 0) m.put(l.substring(0, eq), l.substring(eq + 1));
-        }
-        return m;
-    }
-
-    /** Runs off the main thread, so waiting for the panel does not lag the server. */
     @EventHandler(priority = EventPriority.HIGH)
     public void onPreLogin(AsyncPlayerPreLoginEvent e) {
-        if (e.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
-        if (exempt.contains(e.getName().toLowerCase())) return;
-        boolean must = require && (requireBedrock || !isBedrock(e.getUniqueId()));
+        Panel p = panel;
+        if (p == null || e.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
+        if (exempt.contains(e.getName().toLowerCase(Locale.ROOT))) return;
+        boolean bedrock = isBedrock(e.getUniqueId()), must = require && (requireBedrock || !bedrock);
         if (!must && !kickCheats) return;
+        Panel.Status s = p.joined(e.getUniqueId().toString(), e.getName(), bedrock, maxAge);
         String kick = null;
-        try {
-            Map<String, String> r = ask(e.getUniqueId(), e.getName());
-            String s = r.getOrDefault("status", "");
-            if (must && s.equals("unlinked")) kick = "You need the CheatCheck app to play here.\n\nDownload: " + appLink
-                    + "\nYour code: " + r.get("code") + "\n\nEnter the code in the app, then join again.";
-            else if (must && s.equals("stale")) kick = "Your last check is too old.\n\nOpen the CheatCheck app, wait for it to finish, then join again.";
-            else if (kickCheats && s.equals("high")) kick = "A cheat was found: " + r.get("found") + "\n\nRemove it, scan again in the app, or talk to staff.";
-        } catch (IOException | IllegalArgumentException x) {
-            // If the panel is down, players can still join.
-            getLogger().warning("Could not check " + e.getName() + ": " + x.getMessage());
-        } catch (InterruptedException x) {
-            Thread.currentThread().interrupt();
-        }
+        if (must && s.state.equals("unlinked"))
+            kick = "You need the CheatCheck app to play here.\n\n" + howTo(s.code) + "\n\nEnter these in the app, then join again.";
+        else if (must && s.state.equals("stale"))
+            kick = "Your last check is too old.\n\nMake sure the CheatCheck app is running, wait 30 seconds, then join again.";
+        else if (kickCheats && s.state.equals("high"))
+            kick = "A cheat was found: " + s.found + "\n\nRemove it, scan again in the app, or talk to staff.";
         if (kick != null) e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, kick);
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
-        Player p = e.getPlayer();
-        UUID id = p.getUniqueId();
-        String name = p.getName();
-        if (exempt.contains(name.toLowerCase())) return;
-        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
-            try {
-                Map<String, String> r = ask(id, name);
-                String s = r.getOrDefault("status", "");
-                Bukkit.getScheduler().runTask(this, () -> {
-                    if (s.equals("unlinked")) {
-                        Player on = Bukkit.getPlayer(id);
-                        if (on != null) on.sendMessage(ChatColor.YELLOW + "This server uses CheatCheck. Get the app: " + appLink
-                                + ChatColor.YELLOW + " Your code: " + ChatColor.WHITE + r.get("code"));
-                        staff(ChatColor.GRAY + name + " joined without the CheatCheck app.");
-                    } else if (s.equals("high") || s.equals("review")) {
-                        staff((s.equals("high") ? ChatColor.RED : ChatColor.GOLD) + name + " joined with: " + r.get("found"));
-                    }
-                });
-            } catch (IOException | IllegalArgumentException x) {
-                getLogger().warning("Could not check " + name + ": " + x.getMessage());
-            } catch (InterruptedException x) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        Player pl = e.getPlayer();
+        Panel p = panel;
+        if (p == null || exempt.contains(pl.getName().toLowerCase(Locale.ROOT))) return;
+        Panel.Status s = p.joined(pl.getUniqueId().toString(), pl.getName(), isBedrock(pl.getUniqueId()), maxAge);
+        if (s.state.equals("unlinked")) {
+            invite(pl, s.code);
+            staff(ChatColor.GRAY + pl.getName() + " joined without the CheatCheck app.");
+        } else if (s.found != null && !s.found.isEmpty()) {
+            staff((s.state.equals("high") ? ChatColor.RED : ChatColor.GOLD) + pl.getName() + " joined with: " + s.found);
+        }
+    }
+
+    /** Called from the website's threads, so it moves to the server thread first. */
+    private void alert(String level, String msg) {
+        if (!isEnabled()) return;
+        ChatColor c = level.equals("high") ? ChatColor.RED : level.equals("review") ? ChatColor.GOLD : ChatColor.GRAY;
+        Bukkit.getScheduler().runTask(this, () -> staff(c + msg));
     }
 
     private void staff(String msg) {
         String line = ChatColor.DARK_GREEN + "[CheatCheck] " + msg;
         for (Player p : Bukkit.getOnlinePlayers()) if (p.hasPermission("cheatcheck.alerts")) p.sendMessage(line);
         getLogger().info(ChatColor.stripColor(msg));
-    }
-
-    /** Scans finish after the player joined, so new results are fetched every 15 seconds. */
-    private void pollEvents() {
-        try {
-            String text = send(HttpRequest.newBuilder(URI.create(panel + "/api/plugin/events"
-                    + (lastEvent == null ? "" : "?since=" + lastEvent))).GET());
-            String seq = parse(text).get("seq");
-            if (seq != null) lastEvent = seq;
-            for (String l : text.split("\n")) {
-                if (!l.startsWith("event=")) continue;
-                String[] p = l.substring(6).split(" ", 2);
-                ChatColor c = p[0].equals("high") ? ChatColor.RED : p[0].equals("review") ? ChatColor.GOLD : ChatColor.GRAY;
-                Bukkit.getScheduler().runTask(this, () -> staff(c + p[1]));
-            }
-        } catch (IOException | RuntimeException x) {
-            getLogger().fine("Panel not reachable: " + x.getMessage());
-        } catch (InterruptedException x) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

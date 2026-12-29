@@ -31,9 +31,7 @@
 <main>
   <section id="login" hidden>
     <h1>CheatCheck panel</h1>
-    <label for="pw">Staff password</label>
-    <input id="pw" type="password" autocomplete="current-password">
-    <button class="main" id="go">Log in</button>
+    <p>To log in, type <b>/cheatcheck panel</b> on the Minecraft server and open the link it gives you.</p>
     <div id="lmsg" class="high" role="alert"></div>
   </section>
   <section id="app" hidden>
@@ -122,11 +120,13 @@ async function load() {
   $('login').hidden = true; $('app').hidden = false;
   draw();
 }
-$('go').onclick = async () => {
-  try { await api('login', { password: $('pw').value }); $('pw').value = ''; $('lmsg').textContent = ''; await load(); }
-  catch (e) { $('lmsg').textContent = e.message; }
-};
-$('pw').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+async function start() {
+  const key = location.hash.slice(1);
+  history.replaceState(null, '', '/');
+  if (key) try { await api('login', { key }); } catch (e) { $('lmsg').textContent = e.message; }
+  await load().catch(() => { $('login').hidden = false; });
+}
+onhashchange = () => { if (location.hash.length > 1) start(); };
 $('out').onclick = async () => { await api('logout', {}).catch(() => {}); location.reload(); };
 $('q').oninput = draw;
 $('rules').oninput = () => { rulesDirty = true; };
@@ -134,7 +134,7 @@ $('saveRules').onclick = async () => {
   try { await api('action', { do: 'rules', rules: $('rules').value }); rulesDirty = false; $('msg').textContent = 'Saved. Linked devices will scan again.'; await load(); }
   catch (e) { $('msg').textContent = e.message; }
 };
-load().catch(() => { $('login').hidden = false; });
+start();
 setInterval(() => { if (!$('app').hidden && !document.hidden) load().catch(() => {}); }, 15000);
 </script>
 </body>

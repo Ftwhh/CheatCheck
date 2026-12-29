@@ -4,8 +4,7 @@ Checks players' devices for Minecraft cheats when they join your server, with th
 
 | Folder | What it is |
 |---|---|
-| `panel` | Staff website and Discord alerts |
-| `plugin` | Paper plugin, 1.20 or newer |
+| `plugin` | Paper plugin, 1.20 or newer. It also runs the staff website and Discord alerts |
 | `desktop` | Windows app |
 | `android` | Android app, Android 7 or newer |
 | `launcher` | Small Windows starter that packs the app into one `.exe` and uses the Java Minecraft installed |
@@ -13,48 +12,25 @@ Checks players' devices for Minecraft cheats when they join your server, with th
 
 ## Setup
 
-### 1. Run the panel
+### 1. Install the plugin
 
-It needs any host with Node 18 or newer and an `https://` address. The apps refuse plain `http://`.
-Copy the whole project there, then start it with these settings:
+1. Ask your Minecraft host for one extra port, the same way as for the casino plugin.
+2. Put the jar in `plugins` and restart.
+3. In `plugins/CheatCheck/config.yml`, set `port`, `address` (like `play.example.com:8164`) and `discord-webhook`.
+4. Type `/cheatcheck reload`, then `/cheatcheck panel` to get your login link for the website.
 
-```
-PLUGIN_KEY=<long random secret>  ADMIN_PASSWORD=<another long secret>
-DISCORD_WEBHOOK=<webhook link of your staff channel>
-TRUST_PROXY=1   # only when it runs behind a proxy such as Caddy or your host's own
-node panel/server.js
-```
+The browser shows a warning the first time, because the plugin makes its own certificate. That is expected.
+The apps remember that certificate, so do not delete `certificate.p12`, or every player has to link again.
 
-It listens on `PORT` (8080 if unset) and saves to `panel/data.json`. If your host wipes files on restart,
-set `DATA_FILE` to a path on permanent storage.
+### 2. Build the apps
 
-Never put the webhook link or the secrets in the apps or in GitHub files.
+Open Actions, Build, Run workflow, and download the results. To fill in the address for players, first add a variable
+`RELAY_URL` (Settings, Secrets and variables, Actions, Variables) with your address, such as `https://play.example.com:8164`.
 
-#### Free option: Render
-
-Open `https://render.com/deploy?repo=https://github.com/Ftwhh/CheatCheck`, sign in, and enter a staff password
-(12 characters or more) and your Discord webhook. `render.yaml` sets the rest. Copy `PLUGIN_KEY` from the service's
-Environment page into the plugin config.
-
-The free plan erases saved data whenever it restarts. Linked devices keep working and scan again by themselves, but
-results, "Allow" choices, custom rules and staff unlinks are lost. Put rules you want to keep in
-`core/resources/signatures.txt`. To unlink every device for good, change `PLUGIN_KEY`.
-
-### 2. Build the apps and plugin
-
-1. Put the contents of this folder at the top level of a GitHub repository, including the hidden `.github` folder.
-2. In the repository, open Settings, Secrets and variables, Actions, Variables. Add `RELAY_URL` with your panel address.
-3. Open Actions, Build, Run workflow. When it finishes, download the three results at the bottom of the run.
-
-### 3. Install the plugin
-
-Put the jar in `plugins`, restart, then edit `plugins/CheatCheck/config.yml` and run `/cheatcheck`.
-Staff need the `cheatcheck.alerts` permission to see alerts in chat (ops have it).
-
-### 4. What a player does
+### 3. What a player does
 
 1. Joins the server and gets a code.
-2. Opens the app, agrees, and enters the code. This is needed once.
+2. Opens the app, agrees, and enters the server address and code. This is needed once.
 3. On Windows, keeps the app in a permanent folder before linking, because it starts itself from there.
 4. On Android, allows Downloads and adds the launcher folder (Zalith, Pojav).
 

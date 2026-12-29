@@ -47,7 +47,7 @@ public final class WatchService extends Service {
                 // Nobody is playing with the screen off, so save the battery.
                 if (((PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) {
                     boolean due = lastScan == 0 || SystemClock.elapsedRealtime() - lastScan > RESCAN_MS;
-                    if (due || new Api(Checker.prefs(c).getString("relay", "")).scanWanted(token)) {
+                    if (due || new Api(Checker.prefs(c).getString("relay", ""), Checker.prefs(c).getString("pin", "")).scanWanted(token)) {
                         Checker.scan(c);
                         lastScan = SystemClock.elapsedRealtime();
                     }

@@ -1,9 +1,20 @@
-# The address of your panel, and the same PLUGIN_KEY you gave the panel.
-panel-url: "https://YOUR-PANEL-ADDRESS"
-plugin-key: "CHANGE-ME"
+# The port for the website and the apps. Your host must give you this port as an extra port.
+# It cannot be the same as the Minecraft port or your casino's port (8163).
+port: 8164
+
+# What players type in the app: your server's IP or domain, then the port.
+# Example: play.example.com:8164
+address: ""
+
+# Leave this on. The plugin makes its own certificate.
+# Only turn it off behind something that adds https by itself, and then start "address" with https://
+https: true
+
+# Discord alerts. In Discord: channel settings, Integrations, Webhooks. Keep this link secret.
+discord-webhook: ""
 
 # Shown to players who do not have the app.
-app-download-link: "https://YOUR-DOWNLOAD-LINK"
+app-download-link: "ask staff"
 
 # false = players without the app can join, and staff are told.
 # true  = players without the app cannot join. They see a code to link it.

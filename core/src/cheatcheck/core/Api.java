@@ -7,18 +7,37 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.util.HashMap;
 import java.util.Map;
 
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
 /** Talks to the panel. Requests are JSON, replies are key=value lines. */
 public final class Api {
-    private final String base;
+    /** The certificate check passed the normal way, so the device's own list of authorities is used. */
+    private static final String NORMAL = "normal";
 
-    public Api(String base) {
+    private final String base;
+    private String pin;
+
+    /** pin is what an earlier link() saw, or null when linking for the first time. */
+    public Api(String base, String pin) {
+        this.pin = pin == null || pin.isEmpty() ? null : pin;
         String b = base.trim();
+        if (!b.contains("://")) b = "https://" + b;
         while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
         if (!b.startsWith("https://") && !b.matches("http://(localhost|127\\.0\\.0\\.1)(:\\d+)?"))
-            throw new IllegalArgumentException("The panel address must start with https://");
+            throw new IllegalArgumentException("Type the address like play.example.com:8164");
         this.base = b;
     }
 
@@ -27,8 +46,70 @@ public final class Api {
         return r.contains("YOUR-PANEL-ADDRESS") ? "" : r;
     }
 
+    /** Save this after link() and pass it back in, so only the same server is trusted later. */
+    public String pin() {
+        return pin == null ? "" : pin;
+    }
+
+    private void trust(HttpsURLConnection c) throws IOException {
+        if (NORMAL.equals(pin)) return;
+        try {
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, new TrustManager[]{new OneCertificate()}, null);
+            c.setSSLSocketFactory(ctx.getSocketFactory());
+        } catch (GeneralSecurityException e) {
+            throw new IOException(e);
+        }
+        // Safe only because OneCertificate accepts a single exact certificate, whatever name it carries.
+        c.setHostnameVerifier(new HostnameVerifier() {
+            @Override
+            public boolean verify(String host, SSLSession s) {
+                return true;
+            }
+        });
+    }
+
+    /** The plugin signs its own certificate. The first one seen while linking is the only one accepted after that. */
+    private final class OneCertificate implements X509TrustManager {
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String type) throws CertificateException {
+            String seen;
+            try {
+                StringBuilder sb = new StringBuilder();
+                for (byte b : MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded())) sb.append(String.format("%02x", b));
+                seen = sb.toString();
+            } catch (GeneralSecurityException e) {
+                throw new CertificateException(e);
+            }
+            if (pin == null) pin = seen;
+            else if (!pin.equals(seen)) throw new CertificateException("This is not the server this device was linked to");
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String type) throws CertificateException {
+            throw new CertificateException("Not used");
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
+        }
+    }
+
     /** Swaps the code shown on the Minecraft server for this device's own token. */
     public Map<String, String> link(String code, String device) throws IOException {
+        if (base.startsWith("https://")) {
+            pin = NORMAL;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(base + "/").openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(10000);
+                c.getResponseCode();
+                c.disconnect();
+            } catch (SSLException e) {
+                pin = null;
+            }
+        }
         return lines(call("POST", "/api/app/link", null,
                 "{\"code\":" + Finding.quote(code) + ",\"device\":" + Finding.quote(device) + ",\"consent\":true}"));
     }
@@ -71,6 +152,7 @@ public final class Api {
 
     private String call(String method, String path, String token, String body) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        if (c instanceof HttpsURLConnection) trust((HttpsURLConnection) c);
         c.setConnectTimeout(8000);
         c.setReadTimeout(10000);
         c.setInstanceFollowRedirects(false);

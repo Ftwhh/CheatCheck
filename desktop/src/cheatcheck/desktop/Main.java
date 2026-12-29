@@ -150,7 +150,7 @@ public final class Main {
         results.setText("No scan yet. Whatever is sent to staff is shown here.");
 
         JPanel form = new JPanel(new GridLayout(0, 1, 4, 4));
-        form.add(row(new JLabel("Panel address"), address));
+        form.add(row(new JLabel("Server address"), address));
         form.add(row(new JLabel("Code from the server"), code));
         form.add(row(agree, link));
         form.add(row(scan, stop));
@@ -246,7 +246,9 @@ public final class Main {
         String typed = code.getText().trim();
         worker.execute(() -> {
             try {
-                Map<String, String> r = new Api(where).link(typed, "Windows");
+                Api api = new Api(where, null);
+                Map<String, String> r = api.link(typed, "Windows");
+                put("pin", api.pin());
                 put("relay", where);
                 put("name", r.get("name"));
                 put("token", r.get("token"));
@@ -254,14 +256,14 @@ public final class Main {
                 SwingUtilities.invokeLater(this::refresh);
                 runScan();
             } catch (IOException | IllegalArgumentException e) {
-                say(e instanceof Api.Refused || e instanceof IllegalArgumentException ? e.getMessage() : "Could not reach the panel.");
+                say(e instanceof Api.Refused || e instanceof IllegalArgumentException ? e.getMessage() : "Could not reach the server.");
             }
         });
     }
 
     private void doUnlink() {
         try {
-            new Api(get("relay")).unlink(get("token"));
+            new Api(get("relay"), get("pin")).unlink(get("token"));
         } catch (IOException e) {
             // Unlinking on this PC must work even if the panel is down.
         }
@@ -280,7 +282,7 @@ public final class Main {
         if (token.isEmpty()) return;
         try {
             boolean due = lastScan == 0 || System.nanoTime() - lastScan > RESCAN_NANOS;
-            if (due || new Api(get("relay")).scanWanted(token)) runScan();
+            if (due || new Api(get("relay"), get("pin")).scanWanted(token)) runScan();
         } catch (IOException | RuntimeException e) {
             offline(e);
         }
@@ -299,7 +301,7 @@ public final class Main {
                 status.setText("Staff unlinked this PC. Join the server for a new code.");
             });
         } else {
-            say("Could not reach the panel. Trying again soon.");
+            say("Could not reach the server. Trying again soon.");
         }
     }
 
@@ -308,7 +310,7 @@ public final class Main {
         if (token.isEmpty()) return;
         try {
             say("Checking...");
-            Api api = new Api(get("relay"));
+            Api api = new Api(get("relay"), get("pin"));
             Scanner.Result r = new Scanner(api.signatures(token), new File(home, "cache.txt")).scan(roots());
             api.report(token, r);
             lastScan = System.nanoTime();

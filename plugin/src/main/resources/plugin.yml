@@ -1,16 +1,16 @@
 name: CheatCheck
-version: 1.0.0
+version: 2.0.0
 main: cheatcheck.plugin.CheatCheckPlugin
 api-version: '1.20'
-description: Asks the CheatCheck panel about players who join
+description: Checks players' devices for cheats, with their agreement
 commands:
   cheatcheck:
-    description: Reload the CheatCheck settings
-    permission: cheatcheck.admin
+    description: Link the app, or open the staff website
+    usage: /cheatcheck [panel|reload]
 permissions:
   cheatcheck.alerts:
     description: See cheat alerts in chat
     default: op
   cheatcheck.admin:
-    description: Reload the settings
+    description: Open the staff website and reload the settings
     default: op

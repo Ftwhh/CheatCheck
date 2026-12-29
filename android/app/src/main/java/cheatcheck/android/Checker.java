@@ -84,7 +84,7 @@ final class Checker {
         SharedPreferences prefs = prefs(c);
         String token = prefs.getString("token", "");
         if (token.isEmpty()) return "Not linked.";
-        Api api = new Api(prefs.getString("relay", ""));
+        Api api = new Api(prefs.getString("relay", ""), prefs.getString("pin", ""));
         Signatures sigs = api.signatures(token);
         List<Scanner.Root> roots = roots(c);
         Scanner.Result r = new Scanner(sigs, new File(c.getFilesDir(), "cache.txt")).scan(roots);

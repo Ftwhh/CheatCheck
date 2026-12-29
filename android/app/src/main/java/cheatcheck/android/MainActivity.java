@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
         status = text(all, "", 16);
 
         setup = column();
-        address = input(setup, "Panel address", InputType.TYPE_TEXT_VARIATION_URI);
+        address = input(setup, "Server address", InputType.TYPE_TEXT_VARIATION_URI);
         address.setText(Api.defaultRelay());
         code = input(setup, "Code from the server", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         agree = new CheckBox(this);
@@ -164,6 +164,10 @@ public final class MainActivity extends Activity {
         return Checker.prefs(this).getString("token", "");
     }
 
+    private Api saved() {
+        return new Api(Checker.prefs(this).getString("relay", ""), Checker.prefs(this).getString("pin", ""));
+    }
+
     private void refresh() {
         boolean on = !token().isEmpty();
         setup.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -244,15 +248,16 @@ public final class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    Map<String, String> r = new Api(where).link(typed, "Android " + Build.VERSION.RELEASE);
-                    Checker.prefs(MainActivity.this).edit().putString("relay", where).putString("name", r.get("name"))
+                    Api api = new Api(where, null);
+                    Map<String, String> r = api.link(typed, "Android " + Build.VERSION.RELEASE);
+                    Checker.prefs(MainActivity.this).edit().putString("relay", where).putString("pin", api.pin()).putString("name", r.get("name"))
                             .putString("token", r.get("token")).apply();
                     Checker.schedule(MainActivity.this, true);
                     startWatching();
                 } catch (Api.Refused | IllegalArgumentException e) {
                     say(e.getMessage());
                 } catch (IOException e) {
-                    say("Could not reach the panel.");
+                    say("Could not reach the server.");
                 }
             }
         });
@@ -278,7 +283,7 @@ public final class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    new Api(Checker.prefs(MainActivity.this).getString("relay", "")).unlink(token());
+                    saved().unlink(token());
                 } catch (IOException | IllegalArgumentException e) {
                     // Stopping on this phone must work even if the panel is down.
                 }
@@ -296,7 +301,7 @@ public final class MainActivity extends Activity {
             public void run() {
                 if (token().isEmpty()) return;
                 try {
-                    if (force || new Api(Checker.prefs(MainActivity.this).getString("relay", "")).scanWanted(token())) {
+                    if (force || saved().scanWanted(token())) {
                         say("Checking...");
                         Checker.scan(getApplicationContext());
                         refreshLater();
@@ -309,7 +314,7 @@ public final class MainActivity extends Activity {
                         say(e.getMessage());
                     }
                 } catch (IOException | RuntimeException e) {
-                    say("Could not reach the panel. Trying again soon.");
+                    say("Could not reach the server. Trying again soon.");
                 }
             }
         });

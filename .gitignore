@@ -2,6 +2,5 @@ out/
 target/
 build/
 .gradle/
-panel/data.json*
 launcher/cheatcheck.jar
 *.exe
