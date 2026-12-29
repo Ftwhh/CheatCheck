@@ -8,7 +8,6 @@ import cheatcheck.core.Source;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -39,14 +38,17 @@ public final class Main {
 
     private long lastScan;
     private final JFrame frame = new JFrame("CheatCheck");
-    private final JTextField address = new JTextField(24);
-    private final JTextField code = new JTextField(12);
+    private final JTextField address = new JTextField();
+    private final JTextField code = new JTextField();
     private final JCheckBox agree = new JCheckBox("I agree to these checks");
-    private final JButton link = new JButton("Link this PC");
-    private final JButton scan = new JButton("Scan now");
-    private final JButton stop = new JButton("Stop checks and unlink");
-    private final JLabel status = new JLabel(" ");
-    private final JTextArea results = new JTextArea(12, 50);
+    private final JButton link = Ui.button("Link this PC", Ui.GOLD, Ui.INK);
+    private final JButton scan = Ui.button("Scan now", Ui.GOLD, Ui.INK);
+    private final JButton stop = Ui.button("Stop checks and unlink", null, Ui.SNOW);
+    private final JLabel linkedAs = Ui.label(" ", Font.BOLD, 28, Ui.SNOW);
+    private final JTextArea status = Ui.text(" ", 15, Ui.GOLD);
+    private final JTextArea results = Ui.text("No scan yet. Whatever is sent to staff is shown here.", 14, Ui.SNOW);
+    private final CardLayout cards = new CardLayout();
+    private final JPanel pages = new JPanel(cards);
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--scan")) {
@@ -131,40 +133,82 @@ public final class Main {
         // Without a tray icon the window must show, so the app never runs unseen.
         boolean hide = quiet && !get("token").isEmpty() && frame.getDefaultCloseOperation() == JFrame.HIDE_ON_CLOSE;
         frame.setVisible(!hide);
+        if (get("token").isEmpty()) code.requestFocusInWindow();
         worker.scheduleWithFixedDelay(this::poll, 2, POLL_SECONDS, TimeUnit.SECONDS);
     }
 
     private void build() {
-        JTextArea about = new JTextArea(
-                "This app checks your PC for Minecraft cheats when you join the server.\n\n"
-                + "It looks in: Downloads, .minecraft, TLauncher, Prism, Modrinth and CurseForge folders.\n"
-                + "It sends staff: suspicious file names, where they were found, and how many files were checked.\n"
-                + "It never sends the files, full paths, or anything about other files.\n"
-                + "While linked it starts with Windows, runs in the system tray, and checks by itself when you\n"
-                + "join and every 10 minutes. You can stop it here at any time.");
-        about.setEditable(false);
-        about.setOpaque(false);
-        about.setLineWrap(true);
-        about.setWrapStyleWord(true);
-        results.setEditable(false);
-        results.setText("No scan yet. Whatever is sent to staff is shown here.");
+        java.awt.image.BufferedImage logo = Ui.logo();
+        frame.setIconImage(logo);
 
-        JPanel form = new JPanel(new GridLayout(0, 1, 4, 4));
-        form.add(row(new JLabel("Server address"), address));
-        form.add(row(new JLabel("Code from the server"), code));
-        form.add(row(agree, link));
-        form.add(row(scan, stop));
-        form.add(status);
+        JPanel side = column(Ui.SIDE, 30);
+        put(side, Ui.picture(logo, 240), 0);
+        put(side, Ui.label("CheatCheck", Font.BOLD, 30, Ui.SNOW), 22);
+        put(side, Ui.text("Keeps Crawford fair for everyone.", 15, Ui.DIM), 4);
+        fill(side);
+        JButton discord = Ui.button("Join our Discord", Ui.BLURPLE, Color.WHITE);
+        discord.addActionListener(e -> openDiscord());
+        put(side, discord, 0);
+        side.setPreferredSize(new Dimension(300, 0));
 
-        JPanel top = new JPanel(new BorderLayout(8, 8));
-        top.add(about, BorderLayout.NORTH);
-        top.add(form, BorderLayout.CENTER);
-        JPanel all = new JPanel(new BorderLayout(8, 8));
-        all.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
-        all.add(top, BorderLayout.NORTH);
-        all.add(new JScrollPane(results), BorderLayout.CENTER);
+        Ui.style(code, 24);
+        Ui.style(address, 15);
+        agree.setOpaque(false);
+        agree.setForeground(Ui.SNOW);
+        agree.setFont(Ui.font(Font.BOLD, 15));
+        agree.setIcon(Ui.box(false));
+        agree.setSelectedIcon(Ui.box(true));
+        agree.setIconTextGap(10);
+        agree.setFocusPainted(false);
+        agree.setBorder(null);
+
+        JPanel setup = column(Ui.NIGHT, 0);
+        put(setup, Ui.label("Link this PC", Font.BOLD, 28, Ui.SNOW), 0);
+        put(setup, Ui.text("Join the server, then type the code you see in chat.", 15, Ui.DIM), 4);
+        put(setup, Ui.label("Code from chat", Font.BOLD, 14, Ui.SNOW), 18);
+        put(setup, code, 6);
+        put(setup, Ui.label("Server address", Font.BOLD, 14, Ui.SNOW), 14);
+        put(setup, address, 6);
+        fact(setup, "Looks in", "Downloads, .minecraft, TLauncher, Prism, Modrinth and CurseForge folders.", 18);
+        fact(setup, "Staff get", "Suspicious file names, where they were found, and how many files were checked.", 8);
+        fact(setup, "Never sent", "Your files, full paths, or anything about your other files.", 8);
+        fact(setup, "When", "Starts with Windows, stays in the system tray, and checks when you join and every 10 minutes. You can stop it here at any time.", 8);
+        put(setup, agree, 18);
+        put(setup, link, 14);
+        fill(setup);
+
+        JPanel done = column(Ui.NIGHT, 0);
+        put(done, linkedAs, 0);
+        put(done, Ui.text("Checks run by themselves. You can close this window and just play.", 15, Ui.DIM), 4);
+        JPanel buttons = new JPanel(new GridLayout(1, 2, 12, 0));
+        buttons.setOpaque(false);
+        buttons.add(scan);
+        buttons.add(stop);
+        put(done, buttons, 18);
+        put(done, Ui.label("What staff received", Font.BOLD, 14, Ui.SNOW), 22);
+        results.setFocusable(true);
+        results.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        GridBagConstraints g = place(done, 8);
+        g.weighty = 1;
+        g.fill = GridBagConstraints.BOTH;
+        done.add(Ui.scroll(results), g);
+
+        pages.setOpaque(false);
+        pages.add(setup, "setup");
+        pages.add(done, "done");
+        JPanel main = new JPanel(new BorderLayout(0, 14));
+        main.setBackground(Ui.NIGHT);
+        main.setBorder(BorderFactory.createEmptyBorder(30, 36, 24, 36));
+        main.add(pages, BorderLayout.CENTER);
+        main.add(status, BorderLayout.SOUTH);
+
+        JPanel all = new JPanel(new BorderLayout());
+        all.add(side, BorderLayout.WEST);
+        all.add(main, BorderLayout.CENTER);
         frame.setContentPane(all);
-        frame.setSize(620, 640);
+        frame.getRootPane().setDefaultButton(link);
+        frame.setSize(920, 670);
+        frame.setMinimumSize(new Dimension(860, 650));
         frame.setLocationRelativeTo(null);
 
         link.addActionListener(e -> doLink());
@@ -174,24 +218,60 @@ public final class Main {
         refresh();
     }
 
-    private static JPanel row(Component a, Component b) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        p.add(a);
-        p.add(b);
+    private static JPanel column(Color back, int pad) {
+        JPanel p = new JPanel(new GridBagLayout());
+        p.setBackground(back);
+        p.setBorder(BorderFactory.createEmptyBorder(pad, pad, pad, pad));
         return p;
+    }
+
+    private static GridBagConstraints place(JPanel to, int gap) {
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx = 0;
+        g.gridy = to.getComponentCount();
+        g.weightx = 1;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.anchor = GridBagConstraints.NORTHWEST;
+        g.insets = new Insets(gap, 0, 0, 0);
+        return g;
+    }
+
+    private static void put(JPanel to, JComponent c, int gap) {
+        to.add(c, place(to, gap));
+    }
+
+    private static void fill(JPanel to) {
+        GridBagConstraints g = place(to, 0);
+        g.weighty = 1;
+        to.add(Box.createGlue(), g);
+    }
+
+    private static void fact(JPanel to, String name, String what, int gap) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setOpaque(false);
+        JLabel l = Ui.label(name, Font.BOLD, 14, Ui.GOLD);
+        l.setPreferredSize(new Dimension(82, 20));
+        l.setVerticalAlignment(SwingConstants.TOP);
+        JTextArea t = Ui.text(what, 14, Ui.DIM);
+        t.setSize(410, 100);
+        row.add(l, BorderLayout.WEST);
+        row.add(t, BorderLayout.CENTER);
+        put(to, row, gap);
+    }
+
+    private void openDiscord() {
+        try {
+            Desktop.getDesktop().browse(java.net.URI.create(Api.DISCORD));
+        } catch (IOException | RuntimeException e) {
+            say("Open this in your browser: " + Api.DISCORD);
+        }
     }
 
     private void tray() {
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         if (!SystemTray.isSupported()) return;
-        BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setColor(new Color(0x2E7D5B));
-        g.fillRoundRect(0, 0, 16, 16, 5, 5);
-        g.setColor(Color.WHITE);
-        g.setStroke(new BasicStroke(2));
-        g.drawPolyline(new int[]{4, 7, 12}, new int[]{8, 11, 5}, 3);
-        g.dispose();
+        Dimension d = SystemTray.getSystemTray().getTrayIconSize();
+        Image img = Ui.logo().getScaledInstance(d.width, d.height, Image.SCALE_SMOOTH);
         PopupMenu menu = new PopupMenu();
         MenuItem open = new MenuItem("Open");
         MenuItem quit = new MenuItem("Quit");
@@ -223,14 +303,11 @@ public final class Main {
 
     private void refresh() {
         boolean linked = !get("token").isEmpty();
-        link.setEnabled(!linked);
-        code.setEnabled(!linked);
-        address.setEnabled(!linked);
-        agree.setEnabled(!linked);
-        agree.setSelected(linked);
-        scan.setEnabled(linked);
-        stop.setEnabled(linked);
-        say(linked ? "Linked to " + get("name") : "Not linked. Join the server to get a code.");
+        if (linked) linkedAs.setText("Linked to " + get("name"));
+        else agree.setSelected(false);
+        cards.show(pages, linked ? "done" : "setup");
+        frame.getRootPane().setDefaultButton(linked ? scan : link);
+        say(linked ? "" : " ");
     }
 
     private void say(String s) {
@@ -242,11 +319,18 @@ public final class Main {
             say("Tick the box if you agree. Nothing is scanned until you do.");
             return;
         }
-        String where = address.getText();
+        String where = address.getText().trim();
         String typed = code.getText().trim();
+        if (typed.isEmpty()) {
+            say("Type the code first. Join the server and look in chat.");
+            return;
+        }
+        link.setEnabled(false);
+        say("Linking...");
         worker.execute(() -> {
+            Api api = null;
             try {
-                Api api = new Api(where, null);
+                api = new Api(where, null);
                 Map<String, String> r = api.link(typed, "Windows");
                 put("pin", api.pin());
                 put("relay", where);
@@ -256,7 +340,9 @@ public final class Main {
                 SwingUtilities.invokeLater(this::refresh);
                 runScan();
             } catch (IOException | IllegalArgumentException e) {
-                say(e instanceof Api.Refused || e instanceof IllegalArgumentException ? e.getMessage() : "Could not reach the server.");
+                say(e instanceof IOException && api != null ? api.problem((IOException) e) : e.getMessage());
+            } finally {
+                SwingUtilities.invokeLater(() -> link.setEnabled(true));
             }
         });
     }
@@ -318,7 +404,7 @@ public final class Main {
                     + r.findings.size() + " suspicious.\n\n");
             for (Finding f : r.findings) sb.append(f).append('\n');
             SwingUtilities.invokeLater(() -> results.setText(sb.toString()));
-            say("Linked to " + get("name") + ". Last check finished.");
+            say("Last check finished at " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + ".");
         } catch (IOException | RuntimeException e) {
             offline(e);
         }

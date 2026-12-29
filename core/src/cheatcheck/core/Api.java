@@ -26,6 +26,9 @@ import javax.net.ssl.X509TrustManager;
 public final class Api {
     /** The certificate check passed the normal way, so the device's own list of authorities is used. */
     private static final String NORMAL = "normal";
+    /** The plugin's default port, used when the player types an address without one. */
+    private static final int PORT = 8164;
+    public static final String DISCORD = "https://discord.gg/TBd4QcgqH5";
 
     private final String base;
     private String pin;
@@ -34,7 +37,8 @@ public final class Api {
     public Api(String base, String pin) {
         this.pin = pin == null || pin.isEmpty() ? null : pin;
         String b = base.trim();
-        if (!b.contains("://")) b = "https://" + b;
+        if (b.isEmpty()) throw new IllegalArgumentException("Type the server address first.");
+        if (!b.contains("://")) b = "https://" + (b.contains(":") ? b : b + ":" + PORT);
         while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
         if (!b.startsWith("https://") && !b.matches("http://(localhost|127\\.0\\.0\\.1)(:\\d+)?"))
             throw new IllegalArgumentException("Type the address like play.example.com:8164");
@@ -44,6 +48,15 @@ public final class Api {
     public static String defaultRelay() {
         String r = Signatures.resource("/relay.txt").trim();
         return r.contains("YOUR-PANEL-ADDRESS") ? "" : r;
+    }
+
+    /** Explains a failed connection in words a player can act on. */
+    public String problem(IOException e) {
+        String where = base.replace("https://", "");
+        if (e instanceof Refused) return e.getMessage();
+        if (e instanceof java.net.UnknownHostException) return "No server is called " + where + ". Check the address.";
+        if (e instanceof SSLException) return "The server's certificate changed or is not right. Ask staff on Discord.";
+        return "No answer from " + where + ". Ask staff if CheatCheck is running and the port is open.";
     }
 
     /** Save this after link() and pass it back in, so only the same server is trusted later. */

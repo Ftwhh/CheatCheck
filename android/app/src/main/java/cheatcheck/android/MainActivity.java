@@ -3,6 +3,10 @@ package cheatcheck.android;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,10 +15,12 @@ import android.os.Looper;
 import android.os.Process;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -52,51 +58,76 @@ public final class MainActivity extends Activity {
         }
     };
 
+    private static final int NIGHT = 0xFF0E1A2B, CARD = 0xFF16263C, FIELD = 0xFF0A1422, LINE = 0xFF3A5677,
+            SNOW = 0xFFEEF5FB, DIM = 0xFFA5BAD0, GOLD = 0xFFF2C230, INK = 0xFF1B1504, BLURPLE = 0xFF5865F2;
+
     private LinearLayout setup, linked;
     private EditText address, code;
     private CheckBox agree;
-    private Button downloads;
-    private TextView status, results;
+    private Button downloads, linkButton;
+    private TextView linkedAs, status, results;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout all = column();
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        all.setPadding(pad, pad, pad, pad);
+        all.setBackgroundColor(NIGHT);
+        all.setPadding(dp(20), dp(20), dp(20), dp(28));
 
-        text(all, "This app checks your phone for Minecraft cheats when you play on the server.", 17);
-        text(all, "It looks in: Downloads, Fold Craft Launcher, PojavLauncher, Bedrock packs, folders you pick, "
-                + "and whether known cheat apps are installed.\n\n"
-                + "It sends staff: suspicious file or app names, where they were found, and how many files were checked. "
-                + "It never sends your files or anything about other files.\n\n"
-                + "While linked it checks by itself when you join the server and every 10 minutes while the screen is on. A notification shows that it is running. You can stop it here at any time.", 14);
-        status = text(all, "", 16);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        logo.setContentDescription("Crawford");
+        logo.setBackground(round(CARD, 18, 0));
+        logo.setClipToOutline(true);
+        head.addView(logo, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        LinearLayout names = column();
+        names.setPadding(dp(16), 0, 0, 0);
+        text(names, "CheatCheck", 28, SNOW, true, 0);
+        text(names, "Keeps Crawford fair for everyone.", 15, DIM, false, 2);
+        head.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        all.addView(head);
 
-        setup = column();
-        address = input(setup, "Server address", InputType.TYPE_TEXT_VARIATION_URI);
+        setup = card(all);
+        text(setup, "Link this phone", 22, SNOW, true, 0);
+        text(setup, "Join the server, then type the code you see in chat.", 15, DIM, false, 4);
+        text(setup, "Code from chat", 14, SNOW, true, 18);
+        code = input(setup, 24, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        text(setup, "Server address", 14, SNOW, true, 14);
+        address = input(setup, 16, InputType.TYPE_TEXT_VARIATION_URI);
         address.setText(Api.defaultRelay());
-        code = input(setup, "Code from the server", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         agree = new CheckBox(this);
-        agree.setText("I agree to these checks");
-        setup.addView(agree);
-        button(setup, "Link this phone", new View.OnClickListener() {
+        agree.setText("I agree to the checks listed below");
+        agree.setTextColor(SNOW);
+        agree.setTextSize(16);
+        agree.setButtonTintList(ColorStateList.valueOf(GOLD));
+        agree.setMinHeight(dp(48));
+        add(setup, agree, 12);
+        linkButton = button(setup, "Link this phone", GOLD, INK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 link();
             }
         });
-        all.addView(setup);
 
-        linked = column();
-        downloads = button(linked, "Allow checking Downloads", new View.OnClickListener() {
+        linked = card(all);
+        linkedAs = text(linked, "", 22, SNOW, true, 0);
+        text(linked, "Checks run by themselves. You can close the app and just play.", 15, DIM, false, 4);
+        downloads = button(linked, "Allow checking Downloads", GOLD, INK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 askDownloads();
             }
         });
-        text(linked, "Zalith or Pojav player? Tap below, open the menu in the top corner, choose your launcher, then pick its .minecraft folder.", 14);
-        button(linked, "Add my launcher folder", new View.OnClickListener() {
+        button(linked, "Scan now", 0, SNOW, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                work(true);
+            }
+        });
+        text(linked, "Zalith or Pojav player? Tap below, open the menu in the top corner, choose your launcher, then pick its .minecraft folder.", 14, DIM, false, 18);
+        button(linked, "Add my launcher folder", 0, SNOW, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 try {
@@ -106,25 +137,52 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        button(linked, "Scan now", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                work(true);
-            }
-        });
-        button(linked, "Stop checks and unlink", new View.OnClickListener() {
+        text(linked, "What staff received", 14, SNOW, true, 20);
+        results = text(linked, "", 14, DIM, false, 6);
+        results.setTextIsSelectable(true);
+        button(linked, "Stop checks and unlink", 0, SNOW, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 unlink();
             }
         });
-        results = text(linked, "", 14);
-        results.setTextIsSelectable(true);
-        all.addView(linked);
+
+        status = text(all, "", 16, GOLD, true, 14);
+
+        LinearLayout facts = card(all);
+        text(facts, "What it checks", 18, SNOW, true, 0);
+        fact(facts, "Looks in", "Downloads, Fold Craft Launcher, PojavLauncher, Bedrock packs, folders you pick, and whether known cheat apps are installed.");
+        fact(facts, "Staff get", "Suspicious file or app names, where they were found, and how many files were checked.");
+        fact(facts, "Never sent", "Your files, or anything about your other files.");
+        fact(facts, "When", "When you join the server, and every 10 minutes while the screen is on. A notification shows that it is running. You can stop it here at any time.");
+
+        button(all, "Join our Discord", BLURPLE, 0xFFFFFFFF, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Api.DISCORD)));
+                } catch (ActivityNotFoundException e) {
+                    status.setText("Open this in your browser: " + Api.DISCORD);
+                }
+            }
+        });
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(NIGHT);
         scroll.addView(all);
         setContentView(scroll);
+    }
+
+    private int dp(int n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable round(int color, int radius, int line) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (line != 0) d.setStroke(dp(2), line);
+        return d;
     }
 
     private LinearLayout column() {
@@ -133,30 +191,61 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    private TextView text(LinearLayout to, String s, int sp) {
+    private void add(LinearLayout to, View v, int gap) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(gap);
+        to.addView(v, p);
+    }
+
+    private LinearLayout card(LinearLayout to) {
+        LinearLayout c = column();
+        c.setBackground(round(CARD, 18, 0));
+        c.setPadding(dp(18), dp(18), dp(18), dp(18));
+        add(to, c, 16);
+        return c;
+    }
+
+    private TextView text(LinearLayout to, String s, int sp, int color, boolean bold, int gap) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(sp);
-        t.setPadding(0, 12, 0, 12);
-        to.addView(t);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        add(to, t, gap);
         return t;
     }
 
-    private EditText input(LinearLayout to, String hint, int type) {
+    private void fact(LinearLayout to, String name, String what) {
+        text(to, name, 14, GOLD, true, 12);
+        text(to, what, 15, DIM, false, 2);
+    }
+
+    private EditText input(LinearLayout to, int sp, int type) {
         EditText e = new EditText(this);
-        e.setHint(hint);
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | type);
-        to.addView(e);
+        e.setTextSize(sp);
+        e.setTextColor(SNOW);
+        e.setTypeface(Typeface.DEFAULT_BOLD);
+        e.setBackground(round(FIELD, 12, LINE));
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        add(to, e, 6);
         return e;
     }
 
-    private Button button(LinearLayout to, String s, View.OnClickListener l) {
+    /** back 0 draws an outlined button. */
+    private Button button(LinearLayout to, String s, int back, int ink, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(ink);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
+        b.setMinHeight(dp(52));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), round(back, 12, back == 0 ? LINE : 0), round(0xFFFFFFFF, 12, 0)));
         b.setOnClickListener(l);
-        to.addView(b);
+        add(to, b, 14);
         return b;
     }
 
@@ -174,7 +263,8 @@ public final class MainActivity extends Activity {
         linked.setVisibility(on ? View.VISIBLE : View.GONE);
         downloads.setVisibility(Checker.canReadDownloads(this) ? View.GONE : View.VISIBLE);
         results.setText(Checker.prefs(this).getString("last", "No scan yet. Whatever is sent to staff is shown here."));
-        status.setText(on ? "Linked to " + Checker.prefs(this).getString("name", "") : "Not linked. Join the server to get a code.");
+        linkedAs.setText("Linked to " + Checker.prefs(this).getString("name", ""));
+        status.setText("");
     }
 
     @Override
@@ -242,23 +332,36 @@ public final class MainActivity extends Activity {
             status.setText("Tick the box if you agree. Nothing is scanned until you do.");
             return;
         }
-        final String where = address.getText().toString();
-        final String typed = code.getText().toString();
+        final String where = address.getText().toString().trim();
+        final String typed = code.getText().toString().trim();
+        if (typed.isEmpty()) {
+            status.setText("Type the code first. Join the server and look in chat.");
+            return;
+        }
+        linkButton.setEnabled(false);
+        status.setText("Linking...");
         worker.execute(new Runnable() {
             @Override
             public void run() {
+                Api api = null;
                 try {
-                    Api api = new Api(where, null);
+                    api = new Api(where, null);
                     Map<String, String> r = api.link(typed, "Android " + Build.VERSION.RELEASE);
                     Checker.prefs(MainActivity.this).edit().putString("relay", where).putString("pin", api.pin()).putString("name", r.get("name"))
                             .putString("token", r.get("token")).apply();
                     Checker.schedule(MainActivity.this, true);
                     startWatching();
-                } catch (Api.Refused | IllegalArgumentException e) {
+                } catch (IllegalArgumentException e) {
                     say(e.getMessage());
                 } catch (IOException e) {
-                    say("Could not reach the server.");
+                    say(api.problem(e));
                 }
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        linkButton.setEnabled(true);
+                    }
+                });
             }
         });
     }

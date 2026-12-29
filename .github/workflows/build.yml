@@ -18,7 +18,7 @@ jobs:
       - run: |
           mkdir -p out/classes out/jar
           javac -encoding UTF-8 -d out/classes core/src/cheatcheck/core/*.java desktop/src/cheatcheck/desktop/*.java
-          cp core/resources/*.txt out/classes/
+          cp core/resources/* out/classes/
           jar --create --file out/jar/cheatcheck.jar --main-class cheatcheck.desktop.Main -C out/classes .
           jpackage --type app-image --name CheatCheck --input out/jar --main-jar cheatcheck.jar --add-modules java.desktop,jdk.crypto.ec --dest out/app
       - uses: actions/upload-artifact@v4

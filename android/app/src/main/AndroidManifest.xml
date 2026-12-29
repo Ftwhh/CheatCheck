@@ -20,10 +20,10 @@
 
     <application
         android:label="CheatCheck"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/App">
 
         <activity
             android:name=".MainActivity"
