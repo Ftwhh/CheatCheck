@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheatCheck panel</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f6f3; --card:#fff; --ink:#1b241f; --dim:#5b6860; --line:#d8dfd9; --go:#25694c; --bad:#a92f22; --warn:#8a5a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#131815; --card:#1c2320; --ink:#e6ece8; --dim:#9aa79f; --line:#313b35; --go:#6cc39b; --bad:#f08a7c; --warn:#e6b34f; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:0; } h2 { font-size:17px; margin:32px 0 8px; }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+  button, input, textarea { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:9px 13px; }
+  button { cursor:pointer; min-height:42px; } button.main { background:var(--go); color:var(--bg); border-color:var(--go); }
+  :focus-visible { outline:2px solid var(--go); outline-offset:2px; }
+  .filters, .acts { display:flex; flex-wrap:wrap; gap:8px; }
+  .filters button[aria-pressed=true] { border-color:var(--go); color:var(--go); font-weight:600; }
+  #q { width:100%; margin-bottom:10px; }
+  .p { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:10px; }
+  .top { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; font-weight:600; }
+  .high { color:var(--bad); } .review { color:var(--warn); } .clean { color:var(--go); } .none, .dim { color:var(--dim); }
+  .dim { font-size:14px; } ul { list-style:none; margin:10px 0; padding:0; }
+  li { border-top:1px solid var(--line); padding:9px 0; display:flex; justify-content:space-between; gap:12px; align-items:center; overflow-wrap:anywhere; }
+  li.ok { opacity:.6; } textarea { width:100%; min-height:130px; font-family:ui-monospace, monospace; font-size:14px; }
+  #login { max-width:320px; margin:12vh auto 0; display:grid; gap:12px; } [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="login" hidden>
+    <h1>CheatCheck panel</h1>
+    <label for="pw">Staff password</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <button class="main" id="go">Log in</button>
+    <div id="lmsg" class="high" role="alert"></div>
+  </section>
+  <section id="app" hidden>
+    <header><h1>CheatCheck</h1><button id="out">Log out</button></header>
+    <input id="q" type="search" placeholder="Find a player" aria-label="Find a player">
+    <div class="filters" id="filters"></div>
+    <div id="list"></div>
+    <h2>Recent activity</h2>
+    <ul id="events"></ul>
+    <h2>Your own cheat rules</h2>
+    <p class="dim">One per line, like <code>name|badclient|Bad Client|review</code>. Kinds: id, class, name, dir, app, hash. Use <b>high</b> only when the match is certain.</p>
+    <textarea id="rules" aria-label="Cheat rules"></textarea>
+    <p><button id="saveRules">Save rules</button> <span id="msg" role="status"></span></p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = { high: 'Cheat found', review: 'Needs a look', clean: 'Clean', none: 'No app' };
+let state = { players: [], events: [], rules: '' }, filter = 'all', rulesDirty = false;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+async function api(path, data) {
+  const r = await fetch('/api/panel/' + path, data
+    ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {});
+  const j = await r.json();
+  if (r.status === 401 && path !== 'login') { $('app').hidden = true; $('login').hidden = false; }
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+function ago(t) {
+  if (!t) return 'never';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
+}
+const kind = p => p.verdict !== 'clean' ? p.verdict : p.linked && p.lastScan ? 'clean' : 'none';
+async function act(data) {
+  try { await api('action', data); await load(); } catch (e) { $('msg').textContent = e.message; alert(e.message); }
+}
+function button(text, fn) { const b = el('button', '', text); b.onclick = fn; return b; }
+
+function draw() {
+  $('filters').replaceChildren(...['all', 'high', 'review', 'clean', 'none'].map(k => {
+    const n = k === 'all' ? state.players.length : state.players.filter(p => kind(p) === k).length;
+    const b = button((LABEL[k] || 'Everyone') + ' ' + n, () => { filter = k; draw(); });
+    b.setAttribute('aria-pressed', filter === k);
+    return b;
+  }));
+  const q = $('q').value.toLowerCase();
+  const show = state.players.filter(p => (filter === 'all' || kind(p) === filter) && p.name.toLowerCase().includes(q));
+  $('list').replaceChildren(...show.map(p => {
+    const box = el('div', 'p'), top = el('div', 'top');
+    top.append(el('span', '', p.name), el('span', kind(p), LABEL[kind(p)]));
+    box.append(top, el('div', 'dim', `${p.edition}, joined ${ago(p.lastJoin)}. ` + (p.linked
+      ? `${p.device}, scanned ${ago(p.lastScan)}, ${p.checked} files${p.unreadable ? `, ${p.unreadable} unreadable` : ''}${p.cutShort ? ', scan was cut short' : ''}${p.want ? '. Scan waiting' : ''}.`
+      : 'App not linked.')));
+    const ul = el('ul');
+    for (const f of p.findings) {
+      const li = el('li', f.allowed ? 'ok' : ''), d = el('div');
+      d.append(el('b', f.allowed ? '' : f.level, f.label), el('div', '', f.file), el('div', 'dim', `${f.place}, ${f.reason}`));
+      li.append(d, button(f.allowed ? 'Undo' : 'Allow', () => act({ do: 'allow', uuid: p.uuid, key: f.key })));
+      ul.append(li);
+    }
+    if (p.findings.length) box.append(ul);
+    const acts = el('div', 'acts');
+    acts.style.marginTop = '10px';
+    if (p.linked) acts.append(
+      button('Scan again', () => act({ do: 'scan', uuid: p.uuid })),
+      button('Unlink', () => confirm(`Unlink ${p.name}? They need a new code to link again.`) && act({ do: 'unlink', uuid: p.uuid })));
+    acts.append(button('Delete record', () => confirm(`Delete everything stored about ${p.name}?`) && act({ do: 'delete', uuid: p.uuid })));
+    box.append(acts);
+    return box;
+  }));
+  if (!show.length) $('list').replaceChildren(el('p', 'dim', 'No players here yet. They appear when they join the server.'));
+  $('events').replaceChildren(...state.events.map(e => {
+    const li = el('li'); li.append(el('span', e.level === 'clean' ? '' : e.level, `${e.name}: ${e.msg}`), el('span', 'dim', ago(e.at))); return li;
+  }));
+  if (!rulesDirty) $('rules').value = state.rules;
+}
+async function load() {
+  state = await api('state');
+  $('login').hidden = true; $('app').hidden = false;
+  draw();
+}
+$('go').onclick = async () => {
+  try { await api('login', { password: $('pw').value }); $('pw').value = ''; $('lmsg').textContent = ''; await load(); }
+  catch (e) { $('lmsg').textContent = e.message; }
+};
+$('pw').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+$('out').onclick = async () => { await api('logout', {}).catch(() => {}); location.reload(); };
+$('q').oninput = draw;
+$('rules').oninput = () => { rulesDirty = true; };
+$('saveRules').onclick = async () => {
+  try { await api('action', { do: 'rules', rules: $('rules').value }); rulesDirty = false; $('msg').textContent = 'Saved. Linked devices will scan again.'; await load(); }
+  catch (e) { $('msg').textContent = e.message; }
+};
+load().catch(() => { $('login').hidden = false; });
+setInterval(() => { if (!$('app').hidden && !document.hidden) load().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

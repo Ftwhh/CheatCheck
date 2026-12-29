@@ -1,0 +1,23 @@
+# The address of your panel, and the same PLUGIN_KEY you gave the panel.
+panel-url: "https://YOUR-PANEL-ADDRESS"
+plugin-key: "CHANGE-ME"
+
+# Shown to players who do not have the app.
+app-download-link: "https://YOUR-DOWNLOAD-LINK"
+
+# false = players without the app can join, and staff are told.
+# true  = players without the app cannot join. They see a code to link it.
+require-app: false
+
+# Bedrock players on iPhone, Xbox, PlayStation or Switch cannot run the app.
+# Setting this to true locks them out.
+require-app-for-bedrock: false
+
+# Only applies to certain matches ("Cheat found"), never to "Needs a look".
+kick-when-cheat-found: false
+
+# With require-app, how old the last scan may be. The apps scan every 10 minutes while in use.
+max-scan-age-minutes: 60
+
+# Never checked or kicked.
+exempt-players: []

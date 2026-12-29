@@ -1,0 +1,56 @@
+# kind|value|label|level
+# kinds: id    = mod id inside a jar        class = package path inside a jar
+#        name  = text in a file name        dir   = folder a cheat leaves behind
+#        app   = Android package name       hash  = SHA-256 of a file
+# level: high = the cheat itself was identified, review = a person must look
+#
+# Staff can add more rules in the web panel without rebuilding the apps.
+
+id|meteor-client|Meteor Client|high
+id|wurst|Wurst|high
+id|liquidbounce|LiquidBounce|high
+id|aristois|Aristois|high
+id|bleachhack|BleachHack|high
+id|thunderhack|ThunderHack|high
+id|rusherhack|RusherHack|high
+id|kamiblue|KAMI Blue|high
+id|xray|X-ray mod|high
+id|advanced-xray-fabric|Advanced XRay|high
+id|baritone|Baritone (auto-walk bot)|review
+id|baritone-meteor|Baritone for Meteor|high
+id|freecam|Freecam|review
+
+class|meteordevelopment/meteorclient/|Meteor Client|high
+class|minegame159/meteorclient/|Meteor Client (old)|high
+class|net/wurstclient/|Wurst|high
+class|net/ccbluex/liquidbounce/|LiquidBounce|high
+class|org/bleachhack/|BleachHack|high
+class|org/rusherhack/|RusherHack|high
+class|me/zeroeightsix/kami/|KAMI|high
+class|baritone/api/|Baritone (auto-walk bot)|review
+
+name|meteor-client|Meteor Client|review
+name|wurst|Wurst|review
+name|liquidbounce|LiquidBounce|review
+name|aristois|Aristois|review
+name|bleachhack|BleachHack|review
+name|thunderhack|ThunderHack|review
+name|rusherhack|RusherHack|review
+name|baritone|Baritone|review
+name|horion|Horion (Bedrock)|review
+name|vape-v4|Vape|review
+name|vape-lite|Vape|review
+name|toolboxforminecraft|Toolbox (Bedrock)|review
+name|killaura|KillAura|review
+name|autoclicker|Auto clicker|review
+name|xray|X-ray|review
+name|hackclient|Hack client|review
+name|hackedclient|Hack client|review
+
+dir|meteor-client|Meteor Client folder|review
+dir|wurst|Wurst folder|review
+dir|liquidbounce|LiquidBounce folder|review
+dir|aristois|Aristois folder|review
+dir|bleachhack|BleachHack folder|review
+
+app|io.mrarm.mctoolbox|Toolbox for Minecraft|review

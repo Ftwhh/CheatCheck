@@ -1,0 +1,16 @@
+name: CheatCheck
+version: 1.0.0
+main: cheatcheck.plugin.CheatCheckPlugin
+api-version: '1.20'
+description: Asks the CheatCheck panel about players who join
+commands:
+  cheatcheck:
+    description: Reload the CheatCheck settings
+    permission: cheatcheck.admin
+permissions:
+  cheatcheck.alerts:
+    description: See cheat alerts in chat
+    default: op
+  cheatcheck.admin:
+    description: Reload the settings
+    default: op
